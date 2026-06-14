@@ -5,7 +5,6 @@ import com.google.transit.realtime.GtfsRealtime;
 
 import org.onebusaway.android.R;
 import org.onebusaway.android.database.widealerts.AlertsRepository;
-import org.onebusaway.android.database.widealerts.entity.AlertEntity;
 
 import android.content.Context;
 import android.content.Intent;
@@ -154,7 +153,7 @@ public class GtfsAlertsHelper {
      * @param entity The `GtfsRealtime.FeedEntity` object representing the alert.
      */
     public static void markAlertAsRead(Context context, GtfsRealtime.FeedEntity entity) {
-        AlertsRepository.insertAlert(context, new AlertEntity(entity.getId()));
+        AlertsRepository.markAsRead(context, entity.getId());
     }
 
     public static String getCurrentAppLanguageCode() {

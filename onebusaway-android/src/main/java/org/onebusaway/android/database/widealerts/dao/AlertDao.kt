@@ -18,4 +18,13 @@ interface AlertDao {
 
     @Query("SELECT * FROM alerts")
     suspend fun getAllAlerts(): List<AlertEntity>
+
+    @Query("SELECT * FROM alerts WHERE regionId = :regionId ORDER BY timestamp DESC")
+    suspend fun getAlertsByRegion(regionId: String): List<AlertEntity>
+
+    @Query("UPDATE alerts SET isRead = 1 WHERE id = :alertId")
+    suspend fun markAsRead(alertId: String)
+
+    @Query("SELECT COUNT(*) FROM alerts WHERE regionId = :regionId AND isRead = 0")
+    suspend fun getUnreadCount(regionId: String): Int
 }

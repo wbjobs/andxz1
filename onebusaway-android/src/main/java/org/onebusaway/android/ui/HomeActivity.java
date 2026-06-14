@@ -243,6 +243,8 @@ public class HomeActivity extends AppCompatActivity
 
     MyRemindersFragment mMyRemindersFragment;
 
+    AlertsInboxFragment mAlertsInboxFragment;
+
     /**
      * Control which menu options are shown per fragment menu groups
      */
@@ -604,6 +606,17 @@ public class HomeActivity extends AppCompatActivity
                             null);
                 }
                 break;
+            case NAVDRAWER_ITEM_ALERTS_INBOX:
+                if (mCurrentNavDrawerPosition != NAVDRAWER_ITEM_ALERTS_INBOX) {
+                    showAlertsInboxFragment();
+                    mCurrentNavDrawerPosition = item;
+                    ObaAnalytics.reportUiEvent(mFirebaseAnalytics,
+                            Application.get().getPlausibleInstance(),
+                            PlausibleAnalytics.REPORT_MENU_EVENT_URL,
+                            getString(R.string.analytics_label_button_press_alerts_inbox),
+                            null);
+                }
+                break;
             case NAVDRAWER_ITEM_PLAN_TRIP:
                 Intent planTrip = new Intent(HomeActivity.this, TripPlanActivity.class);
                 startActivity(planTrip);
@@ -674,6 +687,7 @@ public class HomeActivity extends AppCompatActivity
         hideStarredRoutesFragment();
         hideStarredStopsFragment();
         hideReminderFragment();
+        hideAlertsInboxFragment();
         mShowStarredStopsMenu = false;
         /**
          * Show fragment (we use show instead of replace to keep the map state)
@@ -732,6 +746,7 @@ public class HomeActivity extends AppCompatActivity
         hideMapFragment();
         hideReminderFragment();
         hideStarredRoutesFragment();
+        hideAlertsInboxFragment();
         hideSlidingPanel();
         mShowArrivalsMenu = false;
         showZoomControls(false);
@@ -766,6 +781,7 @@ public class HomeActivity extends AppCompatActivity
         hideMapProgressBar();
         hideMapFragment();
         hideReminderFragment();
+        hideAlertsInboxFragment();
         hideSlidingPanel();
         hideStarredStopsFragment();
         mShowArrivalsMenu = false;
@@ -801,6 +817,7 @@ public class HomeActivity extends AppCompatActivity
         hideMapProgressBar();
         hideStarredRoutesFragment();
         hideStarredStopsFragment();
+        hideAlertsInboxFragment();
         hideMapFragment();
         hideSlidingPanel();
         mShowArrivalsMenu = false;
@@ -858,6 +875,48 @@ public class HomeActivity extends AppCompatActivity
                 .findFragmentByTag(MyRemindersFragment.TAG);
         if (mMyRemindersFragment != null && !mMyRemindersFragment.isHidden()) {
             fm.beginTransaction().hide(mMyRemindersFragment).commit();
+        }
+    }
+
+    private void showAlertsInboxFragment() {
+        FragmentManager fm = getSupportFragmentManager();
+        /**
+         * Hide everything that shouldn't be shown
+         */
+        hideFloatingActionButtons();
+        hideMapProgressBar();
+        hideMapFragment();
+        hideReminderFragment();
+        hideStarredRoutesFragment();
+        hideStarredStopsFragment();
+        hideSlidingPanel();
+        mShowArrivalsMenu = false;
+        showZoomControls(false);
+
+        /**
+         * Show fragment (we use show instead of replace to keep the fragment state)
+         */
+        if (mAlertsInboxFragment == null) {
+            mAlertsInboxFragment = (AlertsInboxFragment) fm
+                    .findFragmentByTag(AlertsInboxFragment.TAG);
+
+            if (mAlertsInboxFragment == null) {
+                Log.d(TAG, "Creating new AlertsInboxFragment");
+                mAlertsInboxFragment = new AlertsInboxFragment();
+                fm.beginTransaction().add(R.id.main_fragment_container, mAlertsInboxFragment,
+                        AlertsInboxFragment.TAG).commit();
+            }
+        }
+        fm.beginTransaction().show(mAlertsInboxFragment).commit();
+        setTitle(getResources().getString(R.string.navdrawer_item_alerts_inbox));
+    }
+
+    private void hideAlertsInboxFragment() {
+        FragmentManager fm = getSupportFragmentManager();
+        mAlertsInboxFragment = (AlertsInboxFragment) fm
+                .findFragmentByTag(AlertsInboxFragment.TAG);
+        if (mAlertsInboxFragment != null && !mAlertsInboxFragment.isHidden()) {
+            fm.beginTransaction().hide(mAlertsInboxFragment).commit();
         }
     }
 

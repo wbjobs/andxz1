@@ -30,6 +30,7 @@
     <string name="navdrawer_item_open_source">Visit us on GitHub</string>
     <string name="navdrawer_item_plan_trip">Plan a trip (beta)</string>
     <string name="navdrawer_item_pay_fare">Pay my fare</string>
+    <string name="navdrawer_item_alerts_inbox">Alerts</string>
 
     <!-- Permissions -->
     <string name="trip_service_perm_label">start the trip service</string>
@@ -1324,6 +1325,7 @@
     <string name="do_you_want_to_plan_the_trip_now">Do you want to plan the trip now?</string>
     <string name="plan_trip">Plan Trip?</string>
     <string name="no_description_available">No description available</string>
+    <string name="alerts_inbox_empty">No active alerts for your region</string>
     <string name="close_donation_card">Close donation card</string>
     <string name="send_email">Send email</string>
     <string name="make_a_phone_call">Make a phone call</string>

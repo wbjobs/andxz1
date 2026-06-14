@@ -42,8 +42,60 @@ object AlertsRepository {
         val db = DatabaseProvider.getDatabase(context)
         val alertDao = db.alertsDao()
 
+        runBlocking {
+            withContext(Dispatchers.IO) {
+                alertDao.insertAlert(alert)
+            }
+        }
+    }
+
+    /**
+     * Retrieves alerts for a given region, ordered by timestamp descending.
+     *
+     * @param context The context to access the database.
+     * @param regionId The region ID to filter by.
+     * @param callback Callback invoked on the main thread with the list of alerts.
+     */
+    @JvmStatic
+    fun getAlertsByRegion(context: Context, regionId: String, callback: (List<AlertEntity>) -> Unit) {
+        val db = DatabaseProvider.getDatabase(context)
         CoroutineScope(Dispatchers.IO).launch {
-            alertDao.insertAlert(alert)
+            val alerts = db.alertsDao().getAlertsByRegion(regionId)
+            withContext(Dispatchers.Main) {
+                callback(alerts)
+            }
+        }
+    }
+
+    /**
+     * Marks an alert as read by setting isRead = true.
+     *
+     * @param context The context to access the database.
+     * @param alertId The ID of the alert to mark as read.
+     */
+    @JvmStatic
+    fun markAsRead(context: Context, alertId: String) {
+        val db = DatabaseProvider.getDatabase(context)
+        CoroutineScope(Dispatchers.IO).launch {
+            db.alertsDao().markAsRead(alertId)
+        }
+    }
+
+    /**
+     * Retrieves the count of unread alerts for a given region.
+     *
+     * @param context The context to access the database.
+     * @param regionId The region ID to filter by.
+     * @param callback Callback invoked on the main thread with the unread count.
+     */
+    @JvmStatic
+    fun getUnreadCount(context: Context, regionId: String, callback: (Int) -> Unit) {
+        val db = DatabaseProvider.getDatabase(context)
+        CoroutineScope(Dispatchers.IO).launch {
+            val count = db.alertsDao().getUnreadCount(regionId)
+            withContext(Dispatchers.Main) {
+                callback(count)
+            }
         }
     }
 }
