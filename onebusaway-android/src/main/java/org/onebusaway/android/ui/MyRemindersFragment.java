@@ -18,6 +18,7 @@ package org.onebusaway.android.ui;
 
 import android.content.ContentResolver;
 import android.content.DialogInterface;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.database.ContentObserver;
 import android.database.Cursor;
@@ -346,6 +347,11 @@ public final class MyRemindersFragment extends ListFragment
         menuItem.setIcon(R.drawable.ic_action_content_sort);
         menuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
 
+        // Entry point to the saved favorite trips list (kept off the main list so the existing
+        // reminders flow is untouched).
+        MenuItem favItem = menu.add(R.string.favorite_trips_title);
+        favItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+
         int color = MaterialColors.getColor(getView(), R.attr.colorControlNormal);
         MenuItemCompat.setIconTintList(menuItem, ColorStateList.valueOf(color));
     }
@@ -355,6 +361,10 @@ public final class MyRemindersFragment extends ListFragment
         final CharSequence menuId = item.getTitle();
         if (menuId.equals(getResources().getString(R.string.menu_option_sort_by))) {
             showSortByDialog();
+        }
+        if (menuId.equals(getResources().getString(R.string.favorite_trips_title))) {
+            startActivity(new Intent(getActivity(), FavoriteTripsActivity.class));
+            return true;
         }
         return false;
     }

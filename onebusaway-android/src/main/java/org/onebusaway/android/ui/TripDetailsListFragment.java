@@ -86,6 +86,7 @@ import org.onebusaway.android.io.elements.OccupancyState;
 import org.onebusaway.android.io.elements.Status;
 import org.onebusaway.android.io.request.ObaTripDetailsResponse;
 import org.onebusaway.android.nav.NavigationService;
+import org.onebusaway.android.provider.ObaContract;
 import org.onebusaway.android.extrapolation.ExtrapolationResult;
 import org.onebusaway.android.extrapolation.math.prob.ProbDistribution;
 import org.onebusaway.android.extrapolation.data.TripState;
@@ -701,6 +702,14 @@ public class TripDetailsListFragment extends ListFragment {
                 MaterialAlertDialogBuilder bldr = new MaterialAlertDialogBuilder(getActivity());
                 bldr.setMessage(R.string.destination_reminder_dialog_msg).setTitle(R.string.destination_reminder_dialog_title);
 
+                // Opt-in: also save this leg as a favorite trip so it can be restarted later from
+                // the reminders screen. Defaults to off so the existing reminder flow is unchanged.
+                final CheckBox saveFavorite = new CheckBox(getActivity());
+                saveFavorite.setText(R.string.destination_reminder_save_favorite);
+                int favPad = (int) (16 * getResources().getDisplayMetrics().density);
+                saveFavorite.setPadding(favPad, favPad, favPad, 0);
+                bldr.setView(saveFavorite);
+
                 // Confirmation button
                 bldr.setPositiveButton(R.string.destination_reminder_confirm, new DialogInterface.OnClickListener() {
                     @Override
@@ -740,6 +749,10 @@ public class TripDetailsListFragment extends ListFragment {
 
                         TravelBehaviorManager.saveDestinationReminders(mStopId, mDestinationId,
                                 mTripId, mRouteId, mTripInfo.getCurrentTime());
+
+                        if (saveFavorite.isChecked()) {
+                            saveFavoriteTrip(position);
+                        }
                     }
                 });
 
@@ -787,6 +800,55 @@ public class TripDetailsListFragment extends ListFragment {
             // Save Intent so that we can call up startNavigationService() from onActivityResult() later
             getActivity().setIntent(serviceIntent);
             return serviceIntent;
+        }
+
+        /**
+         * Persists the long-pressed leg as a favorite trip. We store a <em>recoverable identity</em>
+         * (route + headsign + boarding/destination stops + scheduled departure time-of-day) rather
+         * than the trip ID, because trip IDs expire; {@link org.onebusaway.android.nav.FavoriteTripResolver}
+         * re-resolves a fresh trip ID from this when the favorite is restarted.
+         *
+         * @param pId position of the destination stop in the schedule (the long-pressed row)
+         */
+        private void saveFavoriteTrip(int pId) {
+            if (mTripInfo == null) {
+                return;
+            }
+            ObaTripSchedule schedule = mTripInfo.getSchedule();
+            ObaReferences refs = mTripInfo.getRefs();
+            if (schedule == null || refs == null) {
+                return;
+            }
+            ObaTripSchedule.StopTime[] stopTimes = schedule.getStopTimes();
+            if (stopTimes == null || pId < 0 || pId >= stopTimes.length) {
+                return;
+            }
+
+            // Boarding stop = the stop this trip was opened from; its scheduled departure
+            // (seconds since midnight of the service day) is what we match against later.
+            Integer boardingIndex = findIndexForStop(stopTimes, mStopId);
+            if (boardingIndex == null) {
+                return;
+            }
+            long scheduledDeparture = stopTimes[boardingIndex].getDepartureTime();
+
+            String destStopId = stopTimes[pId].getStopId();
+
+            ObaTrip trip = refs.getTrip(mTripId);
+            // Coalesce to "" so it can be safely matched in the de-dupe query; an empty headsign
+            // simply means the re-resolver won't filter on it.
+            String headsign = (trip != null && trip.getHeadsign() != null) ? trip.getHeadsign() : "";
+
+            ObaRoute route = refs.getRoute(mRouteId);
+            String routeShortName = route != null ? route.getShortName() : null;
+
+            ObaStop boardingStop = refs.getStop(mStopId);
+            ObaStop destStop = refs.getStop(destStopId);
+            String boardingStopName = boardingStop != null ? boardingStop.getName() : null;
+            String destStopName = destStop != null ? destStop.getName() : null;
+
+            ObaContract.FavoriteTrips.insert(getActivity(), mRouteId, routeShortName, headsign,
+                    mStopId, boardingStopName, destStopId, destStopName, scheduledDeparture);
         }
 
         /**

@@ -49,7 +49,7 @@ public class ObaProvider extends ContentProvider {
 
     private class OpenHelper extends SQLiteOpenHelper {
 
-        private static final int DATABASE_VERSION = 33;
+        private static final int DATABASE_VERSION = 34;
 
         public OpenHelper(Context context) {
             super(context, DATABASE_NAME, null, DATABASE_VERSION);
@@ -322,6 +322,26 @@ public class ObaProvider extends ContentProvider {
             if (oldVersion == 32){
                 db.execSQL("ALTER TABLE " + ObaContract.Regions.PATH +
                         " ADD COLUMN " + ObaContract.Regions.PLAUSIBLE_ANALYTICS_SERVER_URL + " VARCHAR DEFAULT NULL");
+                ++oldVersion;
+            }
+            if (oldVersion == 33) {
+                db.execSQL(
+                        "CREATE TABLE " +
+                                ObaContract.FavoriteTrips.PATH + " (" +
+                                ObaContract.FavoriteTrips._ID
+                                + " INTEGER PRIMARY KEY AUTOINCREMENT, "
+                                + ObaContract.FavoriteTrips.ROUTE_ID + " VARCHAR NOT NULL, "
+                                + ObaContract.FavoriteTrips.ROUTE_SHORT_NAME + " VARCHAR, "
+                                + ObaContract.FavoriteTrips.HEADSIGN + " VARCHAR, "
+                                + ObaContract.FavoriteTrips.BOARDING_STOP_ID + " VARCHAR NOT NULL, "
+                                + ObaContract.FavoriteTrips.BOARDING_STOP_NAME + " VARCHAR, "
+                                + ObaContract.FavoriteTrips.DESTINATION_STOP_ID + " VARCHAR NOT NULL, "
+                                + ObaContract.FavoriteTrips.DESTINATION_STOP_NAME + " VARCHAR, "
+                                + ObaContract.FavoriteTrips.SCHEDULED_DEPARTURE + " INTEGER NOT NULL, "
+                                + ObaContract.FavoriteTrips.CREATED_AT + " INTEGER NOT NULL " +
+                                ");"
+                );
+                ++oldVersion;
             }
         }
 
@@ -393,6 +413,7 @@ public class ObaProvider extends ContentProvider {
             db.execSQL("DROP TABLE IF EXISTS " + ObaContract.RegionOpen311Servers.PATH);
             db.execSQL("DROP TABLE IF EXISTS " + ObaContract.RouteHeadsignFavorites.PATH);
             db.execSQL("DROP TABLE IF EXISTS " + ObaContract.NavStops.PATH);
+            db.execSQL("DROP TABLE IF EXISTS " + ObaContract.FavoriteTrips.PATH);
         }
     }
 
@@ -433,6 +454,10 @@ public class ObaProvider extends ContentProvider {
     private static final int REGION_OPEN311_SERVERS_ID = 18;
 
     private static final int NAV_STOPS = 19;
+
+    private static final int FAVORITE_TRIPS = 20;
+
+    private static final int FAVORITE_TRIPS_ID = 21;
 
     private static final UriMatcher sUriMatcher;
 
@@ -475,6 +500,8 @@ public class ObaProvider extends ContentProvider {
 
     private DatabaseUtils.InsertHelper mNavStopsInserter;
 
+    private DatabaseUtils.InsertHelper mFavoriteTripsInserter;
+
     static {
         sUriMatcher = new UriMatcher(UriMatcher.NO_MATCH);
         sUriMatcher.addURI(ObaContract.AUTHORITY, ObaContract.Stops.PATH, STOPS);
@@ -502,6 +529,9 @@ public class ObaProvider extends ContentProvider {
         sUriMatcher.addURI(ObaContract.AUTHORITY, ObaContract.RouteHeadsignFavorites.PATH,
                 ROUTE_HEADSIGN_FAVORITES);
         sUriMatcher.addURI(ObaContract.AUTHORITY, ObaContract.NavStops.PATH, NAV_STOPS);
+        sUriMatcher.addURI(ObaContract.AUTHORITY, ObaContract.FavoriteTrips.PATH, FAVORITE_TRIPS);
+        sUriMatcher.addURI(ObaContract.AUTHORITY, ObaContract.FavoriteTrips.PATH + "/#",
+                FAVORITE_TRIPS_ID);
 
         sStopsProjectionMap = new HashMap<String, String>();
         sStopsProjectionMap.put(ObaContract.Stops._ID, ObaContract.Stops._ID);
@@ -693,6 +723,10 @@ public class ObaProvider extends ContentProvider {
                 return ObaContract.RouteHeadsignFavorites.CONTENT_DIR_TYPE;
             case NAV_STOPS:
                 return ObaContract.NavStops.CONTENT_DIR_TYPE;
+            case FAVORITE_TRIPS:
+                return ObaContract.FavoriteTrips.CONTENT_DIR_TYPE;
+            case FAVORITE_TRIPS_ID:
+                return ObaContract.FavoriteTrips.CONTENT_ITEM_TYPE;
             default:
                 throw new IllegalArgumentException("Unknown URI: " + uri);
         }
@@ -850,6 +884,11 @@ public class ObaProvider extends ContentProvider {
                 result = ContentUris.withAppendedId(ObaContract.NavStops.CONTENT_URI, longId);
                 return result;
 
+            case FAVORITE_TRIPS:
+                longId = mFavoriteTripsInserter.insert(values);
+                result = ContentUris.withAppendedId(ObaContract.FavoriteTrips.CONTENT_URI, longId);
+                return result;
+
             // What would these mean, anyway??
             case STOPS_ID:
             case ROUTES_ID:
@@ -1004,6 +1043,10 @@ public class ObaProvider extends ContentProvider {
                 qb.setTables(ObaContract.NavStops.PATH);
                 return qb.query(mDb, projection, selection, selectionArgs,
                         null, null, sortOrder, limit);
+            case FAVORITE_TRIPS:
+                qb.setTables(ObaContract.FavoriteTrips.PATH);
+                return qb.query(mDb, projection, selection, selectionArgs,
+                        null, null, sortOrder, limit);
             default:
                 throw new IllegalArgumentException("Unknown URI: " + uri);
         }
@@ -1153,6 +1196,13 @@ public class ObaProvider extends ContentProvider {
             case NAV_STOPS:
                 return db.delete(ObaContract.NavStops.PATH, selection, selectionArgs);
 
+            case FAVORITE_TRIPS:
+                return db.delete(ObaContract.FavoriteTrips.PATH, selection, selectionArgs);
+
+            case FAVORITE_TRIPS_ID:
+                return db.delete(ObaContract.FavoriteTrips.PATH,
+                        whereLong(ObaContract.FavoriteTrips._ID, uri), selectionArgs);
+
             default:
                 throw new IllegalArgumentException("Unknown URI: " + uri);
         }
@@ -1209,6 +1259,8 @@ public class ObaProvider extends ContentProvider {
             mRouteHeadsignFavoritesInserter = new DatabaseUtils.InsertHelper(mDb,
                     ObaContract.RouteHeadsignFavorites.PATH);
             mNavStopsInserter = new DatabaseUtils.InsertHelper(mDb, ObaContract.NavStops.PATH);
+            mFavoriteTripsInserter = new DatabaseUtils.InsertHelper(mDb,
+                    ObaContract.FavoriteTrips.PATH);
         }
         return mDb;
     }

@@ -678,6 +678,86 @@ public final class ObaContract {
 
     }
 
+    protected interface FavoriteTripColumns {
+
+        /**
+         * The route ID of the saved trip. Stable across days; used to re-resolve a fresh
+         * trip ID at restart.
+         * <P>
+         * Type: TEXT
+         * </P>
+         */
+        public static final String ROUTE_ID = "route_id";
+
+        /**
+         * The route short name, cached for display in the favorites list.
+         * <P>
+         * Type: TEXT
+         * </P>
+         */
+        public static final String ROUTE_SHORT_NAME = "route_short_name";
+
+        /**
+         * The trip headsign at save time. Stable per scheduled run; used with the route ID
+         * and scheduled departure to identify the correct trip when re-resolving.
+         * <P>
+         * Type: TEXT
+         * </P>
+         */
+        public static final String HEADSIGN = "headsign";
+
+        /**
+         * The stop ID the user boards at (origin). Arrivals at this stop are queried to
+         * re-resolve a fresh trip ID.
+         * <P>
+         * Type: TEXT
+         * </P>
+         */
+        public static final String BOARDING_STOP_ID = "boarding_stop_id";
+
+        /**
+         * The boarding stop name, cached for display.
+         * <P>
+         * Type: TEXT
+         * </P>
+         */
+        public static final String BOARDING_STOP_NAME = "boarding_stop_name";
+
+        /**
+         * The destination stop ID where the arrival reminder should fire.
+         * <P>
+         * Type: TEXT
+         * </P>
+         */
+        public static final String DESTINATION_STOP_ID = "destination_stop_id";
+
+        /**
+         * The destination stop name, cached for display.
+         * <P>
+         * Type: TEXT
+         * </P>
+         */
+        public static final String DESTINATION_STOP_NAME = "destination_stop_name";
+
+        /**
+         * Scheduled departure time-of-day from the boarding stop, in seconds since midnight
+         * of the service day. Disambiguates between multiple daily runs of the same
+         * route/headsign when matching a fresh trip ID.
+         * <P>
+         * Type: INTEGER
+         * </P>
+         */
+        public static final String SCHEDULED_DEPARTURE = "scheduled_departure";
+
+        /**
+         * Epoch milliseconds when this favorite was created (used for ordering).
+         * <P>
+         * Type: INTEGER
+         * </P>
+         */
+        public static final String CREATED_AT = "created_at";
+    }
+
     public static class Stops implements BaseColumns, StopsColumns, UserColumns {
 
         // Cannot be instantiated
@@ -1974,6 +2054,73 @@ public final class ObaContract {
                 }
             }
             return null;
+        }
+    }
+
+    /**
+     * A trip the user saved from the destination-reminder flow so it can be restarted with
+     * one tap from the reminders screen. Because a trip ID expires, this stores a recoverable
+     * identity ({@link #ROUTE_ID} + {@link #HEADSIGN} + {@link #BOARDING_STOP_ID} +
+     * {@link #DESTINATION_STOP_ID} + {@link #SCHEDULED_DEPARTURE}) rather than the trip ID
+     * itself; a fresh trip ID is re-resolved at restart time.
+     */
+    public static class FavoriteTrips implements BaseColumns, FavoriteTripColumns {
+
+        // Cannot be instantiated
+        private FavoriteTrips() {
+        }
+
+        /** The URI path portion for this table */
+        public static final String PATH = "favorite_trips";
+
+        /** The content:// style URI for this table */
+        public static final Uri CONTENT_URI = Uri.withAppendedPath(AUTHORITY_URI, PATH);
+
+        public static final String CONTENT_DIR_TYPE
+                = "vnd.android.dir/" + BuildConfig.DATABASE_AUTHORITY + ".favoritetrip";
+
+        public static final String CONTENT_ITEM_TYPE
+                = "vnd.android.item/" + BuildConfig.DATABASE_AUTHORITY + ".favoritetrip";
+
+        public static Uri buildUri(long id) {
+            return ContentUris.withAppendedId(CONTENT_URI, id);
+        }
+
+        /**
+         * Inserts a favorite trip, storing a recoverable identity instead of the expiring
+         * trip ID. If a favorite with the same identity already exists it is replaced, so the
+         * list stays de-duplicated.
+         *
+         * @param scheduledDeparture scheduled departure time-of-day from the boarding stop, in
+         *                           seconds since midnight of the service day
+         * @return the URI of the inserted row
+         */
+        public static Uri insert(Context context, String routeId, String routeShortName,
+                String headsign, String boardingStopId, String boardingStopName,
+                String destinationStopId, String destinationStopName, long scheduledDeparture) {
+            ContentResolver cr = context.getContentResolver();
+            // De-dupe: drop any existing favorite with the same recoverable identity.
+            cr.delete(CONTENT_URI,
+                    ROUTE_ID + "=? AND " + HEADSIGN + "=? AND " + BOARDING_STOP_ID + "=? AND "
+                            + DESTINATION_STOP_ID + "=? AND " + SCHEDULED_DEPARTURE + "=?",
+                    new String[]{routeId, headsign, boardingStopId, destinationStopId,
+                            Long.toString(scheduledDeparture)});
+            ContentValues values = new ContentValues();
+            values.put(ROUTE_ID, routeId);
+            values.put(ROUTE_SHORT_NAME, routeShortName);
+            values.put(HEADSIGN, headsign);
+            values.put(BOARDING_STOP_ID, boardingStopId);
+            values.put(BOARDING_STOP_NAME, boardingStopName);
+            values.put(DESTINATION_STOP_ID, destinationStopId);
+            values.put(DESTINATION_STOP_NAME, destinationStopName);
+            values.put(SCHEDULED_DEPARTURE, scheduledDeparture);
+            values.put(CREATED_AT, System.currentTimeMillis());
+            return cr.insert(CONTENT_URI, values);
+        }
+
+        public static boolean delete(Context context, long id) {
+            ContentResolver cr = context.getContentResolver();
+            return cr.delete(buildUri(id), null, null) > 0;
         }
     }
 }

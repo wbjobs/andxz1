@@ -313,6 +313,21 @@
     <string name="destination_reminder_beta_title">Destination reminders are in beta</string>
     <string name="destination_reminder_beta_summary">Destination reminders rely on GPS, which is not always reliable and will not work indoors, underground, or in areas without a clear view of the sky. Always be aware of your surroundings.</string>
 
+    <!-- Favorite trips -->
+    <string name="destination_reminder_save_favorite">Also save as a favorite trip</string>
+    <string name="favorite_trips_title">Favorite trips</string>
+    <string name="favorite_trips_empty">No favorite trips yet. Pick a destination on a trip and check \"Also save as a favorite trip\" to add one.</string>
+    <string name="favorite_trip_to">To %1$s</string>
+    <string name="favorite_trip_departs">Departs %1$s</string>
+    <string name="favorite_trip_resolving">Finding your trip\u2026</string>
+    <string name="favorite_trip_needs_location">Turn on location to restart this trip reminder</string>
+    <string name="favorite_trip_error_arrivals">Couldn\'t reach the server. Showing arrivals at your stop instead.</string>
+    <string name="favorite_trip_error_no_match">No matching upcoming trip right now. Showing arrivals at your stop instead.</string>
+    <string name="favorite_trip_error_details">Couldn\'t load trip details. Showing arrivals at your stop instead.</string>
+    <string name="favorite_trip_error_destination">Your destination isn\'t on this trip anymore. Showing arrivals at your stop instead.</string>
+    <string name="favorite_trip_delete_title">Delete favorite</string>
+    <string name="favorite_trip_delete_message">Remove this favorite trip?</string>
+
     <!-- Destination reminder voice commands -->
     <string name="destination_voice_get_ready">Get ready!</string>
     <string name="destination_voice_request_stop">Exit at the next stop!</string>
