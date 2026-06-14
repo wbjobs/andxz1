@@ -1308,6 +1308,7 @@
     <string name="are_you_sure_you_want_to_dismiss_the_survey">Are you sure you want to dismiss this survey?</string>
     <string name="dismiss_survey_dialog_title">Confirm Survey Dismissal</string>
     <string name="remind_me_latter">Remind Me Later</string>
+    <string name="save_for_later">Save for Later</string>
     <string name="survey_dismiss_dialog_skip_this_survey">Skip This Survey</string>
     <string name="dismiss_survey_dialog_body">Your feedback helps improve transit services and app experiences.</string>
     <string name="preferences_show_weather_view_on_map">Display the weather view on the map</string>

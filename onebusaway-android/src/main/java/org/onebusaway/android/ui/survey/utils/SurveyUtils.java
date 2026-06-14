@@ -148,6 +148,15 @@ public class SurveyUtils {
             }
 
             boolean isSurveyCompleted = SurveyDbHelper.isSurveyCompleted(context, survey.getId());
+            boolean isDraft = SurveyDbHelper.isSurveyDraft(context, survey.getId());
+
+            // Drafts get highest priority — user has started but not finished
+            if (isDraft) {
+                return index;
+            }
+
+            // Terminal states (completed/skipped) are never shown
+            if (isSurveyCompleted) continue;
 
             if (Boolean.TRUE.equals(alwaysVisible)) {
                 if (Boolean.TRUE.equals(allowMultipleResponses)) {
@@ -358,6 +367,18 @@ public class SurveyUtils {
                 Log.d("UnknownQuestionType", "Unrecognized question type: " + type);
                 return "";
         }
+    }
+
+    /**
+     * Public wrapper for extracting hero question answers from the view.
+     * Used by SurveyManager when collecting draft answers.
+     *
+     * @param type The question type (radio, text, checkbox).
+     * @param view The view containing the answer.
+     * @return The answer string extracted from the view.
+     */
+    public static String getHeroQuestionAnswerFromView(String type, View view) {
+        return getHeroQuestionAnswers(type, view);
     }
 
 

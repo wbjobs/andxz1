@@ -3,6 +3,8 @@ package org.onebusaway.android.ui.survey.repository
 import android.content.Context
 import androidx.room.Room
 import org.onebusaway.android.database.AppDatabase
+import org.onebusaway.android.database.MIGRATION_1_2
+import org.onebusaway.android.database.MIGRATION_2_3
 import org.onebusaway.android.ui.survey.entity.Study
 import org.onebusaway.android.ui.survey.entity.Survey
 
@@ -14,7 +16,7 @@ import org.onebusaway.android.ui.survey.entity.Survey
 class SurveyRepository(context: Context) {
     private val db: AppDatabase = Room.databaseBuilder(
         context.applicationContext, AppDatabase::class.java, "study-survey-db"
-    ).build()
+    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
 
     private val studiesDao = db.studiesDao()
     private val surveysDao = db.surveysDao()
@@ -41,7 +43,18 @@ class SurveyRepository(context: Context) {
     }
 
     suspend fun checkSurveyCompleted(surveyId: Int): Boolean {
-        return surveysDao.isSurveyIdExists(surveyId)
+        val survey = surveysDao.getSurveyById(surveyId)
+        // Only terminal states (completed=1, skipped=2) count as "done".
+        // Drafts (state=3) are in-progress and should NOT be filtered out.
+        return survey != null && (survey.state == 1 || survey.state == 2)
+    }
+
+    suspend fun isSurveyDraft(surveyId: Int): Boolean {
+        return surveysDao.isSurveyDraft(surveyId)
+    }
+
+    suspend fun getSurveyById(surveyId: Int): Survey? {
+        return surveysDao.getSurveyById(surveyId)
     }
 
     suspend fun getAllSurveys(): List<Survey> {

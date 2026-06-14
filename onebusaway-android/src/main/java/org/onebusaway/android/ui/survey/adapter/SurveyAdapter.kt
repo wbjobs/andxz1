@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.TextView
 import androidx.cardview.widget.CardView
@@ -124,6 +125,8 @@ class SurveyAdapter(
                 itemView,
                 surveyQuestion.content.type
             )
+            // Pre-fill answer if restored from draft
+            preFillAnswer(adapterPosition, itemView, surveyQuestion)
         }
     }
 
@@ -195,6 +198,57 @@ class SurveyAdapter(
                     SurveyUtils.getSelectedCheckBoxAnswer(holder)
             }
 
+        }
+    }
+
+    /**
+     * Pre-fills the question view with a previously saved answer (from draft restore).
+     * Called at the end of bind() after widgets are created and listeners attached.
+     */
+    private fun preFillAnswer(
+        position: Int,
+        itemView: View,
+        question: StudyResponse.Surveys.Questions
+    ) {
+        when (question.content.type) {
+            SurveyUtils.TEXT_QUESTION -> {
+                val saved = question.questionAnswer
+                if (!saved.isNullOrEmpty()) {
+                    val editText = itemView.findViewById<EditText>(R.id.editText)
+                    editText?.setText(saved)
+                }
+            }
+
+            SurveyUtils.RADIO_BUTTON_QUESTION -> {
+                val saved = question.questionAnswer
+                if (!saved.isNullOrEmpty()) {
+                    val radioGroup = itemView.findViewById<RadioGroup>(R.id.radioGroup)
+                    if (radioGroup != null) {
+                        for (i in 0 until radioGroup.childCount) {
+                            val child = radioGroup.getChildAt(i)
+                            if (child is RadioButton && child.text.toString() == saved) {
+                                child.isChecked = true
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+
+            SurveyUtils.CHECK_BOX_QUESTION -> {
+                val saved = question.multipleAnswer
+                if (saved != null && saved.isNotEmpty()) {
+                    val container = itemView.findViewById<LinearLayout>(R.id.checkBoxContainer)
+                    if (container != null) {
+                        for (i in 0 until container.childCount) {
+                            val cb = container.getChildAt(i) as? CheckBox
+                            if (cb != null && saved.contains(cb.text.toString())) {
+                                cb.isChecked = true
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

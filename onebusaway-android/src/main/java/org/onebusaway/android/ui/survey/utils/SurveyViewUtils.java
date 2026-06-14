@@ -7,6 +7,7 @@ import android.graphics.drawable.Drawable;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
@@ -29,10 +30,15 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+
 import org.onebusaway.android.R;
 import org.onebusaway.android.io.request.survey.model.StudyResponse;
 import org.onebusaway.android.ui.survey.SurveyActionsListener;
+import org.onebusaway.android.ui.survey.SurveyManager;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -141,13 +147,13 @@ public class SurveyViewUtils {
         });
     }
 
-    public static BottomSheetDialog createSurveyBottomSheetDialog(Context context) {
+    public static BottomSheetDialog createSurveyBottomSheetDialog(Context context, SurveyManager surveyManager) {
         BottomSheetDialog bottomSheet = new BottomSheetDialog(context) {
             @SuppressLint("MissingSuperCall")
             @Override
             public void onBackPressed() {
                 // Show a confirmation dialog when back is pressed
-                handleDismissSurveyBottomSheet(context, this);
+                handleDismissSurveyBottomSheet(context, this, surveyManager);
             }
         };
         bottomSheet.setContentView(R.layout.survey_questions_view);
@@ -162,16 +168,16 @@ public class SurveyViewUtils {
 
     }
 
-    public static void handleDismissSurveyBottomSheet(Context context, BottomSheetDialog surveyBottomSheet) {
+    public static void handleDismissSurveyBottomSheet(Context context, BottomSheetDialog surveyBottomSheet, SurveyManager surveyManager) {
         new MaterialAlertDialogBuilder(context).setMessage(R.string.are_you_sure_you_want_to_dismiss_the_survey).setPositiveButton(context.getString(R.string.rt_yes), (dialog, which) -> {
-            surveyBottomSheet.hide();
+            surveyManager.onBottomSheetDismiss();
         }).setNegativeButton(context.getString(R.string.rt_no), null).show();
     }
 
-    public static void setupBottomSheetCloseButton(Context context, BottomSheetDialog bottomSheet) {
+    public static void setupBottomSheetCloseButton(Context context, BottomSheetDialog bottomSheet, SurveyManager surveyManager) {
         ImageButton closeBtn = bottomSheet.findViewById(R.id.close_btn);
         if (closeBtn != null) {
-            closeBtn.setOnClickListener(v -> handleDismissSurveyBottomSheet(context, bottomSheet));
+            closeBtn.setOnClickListener(v -> handleDismissSurveyBottomSheet(context, bottomSheet, surveyManager));
         }
     }
 
@@ -320,8 +326,8 @@ public class SurveyViewUtils {
     public MaterialAlertDialogBuilder createDismissSurveyDialog(Context context) {
         MaterialAlertDialogBuilder dismissSurveyDialog = new MaterialAlertDialogBuilder(context).setTitle(R.string.dismiss_survey_dialog_title).setMessage(R.string.dismiss_survey_dialog_body).setNegativeButton(R.string.survey_dismiss_dialog_skip_this_survey, (dialog, which) -> {
             mSurveyActionsListener.onSkipSurvey();
-        }).setNeutralButton(R.string.remind_me_latter, (dialog, which) -> {
-            mSurveyActionsListener.onRemindMeLater();
+        }).setNeutralButton(R.string.save_for_later, (dialog, which) -> {
+            mSurveyActionsListener.onSaveForLater();
         }).setPositiveButton(R.string.cancel, (dialog, which) -> {
             mSurveyActionsListener.onCancelSurvey();
         }).setCancelable(true);
@@ -345,6 +351,75 @@ public class SurveyViewUtils {
 
     private void hideQuestionsView() {
         questionsContainer.setVisibility(View.GONE);
+    }
+
+    /**
+     * Pre-fills the hero question view with a previously saved answer (from draft restore).
+     * Must be called AFTER showHeroQuestion() has created the UI widgets.
+     *
+     * @param view     The survey view containing the question widgets.
+     * @param question The question with questionAnswer / multipleAnswer already set.
+     */
+    public static void preFillHeroQuestion(View view, StudyResponse.Surveys.Questions question) {
+        String savedAnswer = question.getQuestionAnswer();
+        if (savedAnswer == null || savedAnswer.isEmpty()) return;
+
+        switch (question.getContent().getType()) {
+            case SurveyUtils.RADIO_BUTTON_QUESTION:
+                RadioGroup radio = view.findViewById(R.id.radioGroup);
+                if (radio != null) {
+                    for (int i = 0; i < radio.getChildCount(); i++) {
+                        if (radio.getChildAt(i) instanceof RadioButton) {
+                            RadioButton rb = (RadioButton) radio.getChildAt(i);
+                            if (rb.getText().toString().equals(savedAnswer)) {
+                                rb.setChecked(true);
+                                break;
+                            }
+                        }
+                    }
+                }
+                break;
+
+            case SurveyUtils.TEXT_QUESTION:
+                EditText editText = view.findViewById(R.id.editText);
+                if (editText != null) {
+                    editText.setText(savedAnswer);
+                }
+                break;
+
+            case SurveyUtils.CHECK_BOX_QUESTION:
+                LinearLayout container = view.findViewById(R.id.checkBoxContainer);
+                if (container != null) {
+                    List<String> selectedAnswers = parseJsonArrayString(savedAnswer);
+                    for (int i = 0; i < container.getChildCount(); i++) {
+                        if (container.getChildAt(i) instanceof CheckBox) {
+                            CheckBox cb = (CheckBox) container.getChildAt(i);
+                            if (selectedAnswers.contains(cb.getText().toString())) {
+                                cb.setChecked(true);
+                            }
+                        }
+                    }
+                }
+                break;
+        }
+    }
+
+    /**
+     * Parses a JSON array string into a List of Strings.
+     * Falls back to treating the input as a single-element list if parsing fails.
+     */
+    private static List<String> parseJsonArrayString(String jsonStr) {
+        List<String> result = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(jsonStr);
+            for (int i = 0; i < arr.length(); i++) {
+                result.add(arr.getString(i));
+            }
+        } catch (JSONException e) {
+            // If it's not valid JSON, treat as a plain string (fallback)
+            result.add(jsonStr);
+        }
+        return result;
     }
 
     public static SpannableString formatQuestionText(Context context, String questionText, boolean isAnswerRequired) {

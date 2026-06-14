@@ -15,6 +15,8 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 
 import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 import org.onebusaway.android.R;
 import org.onebusaway.android.app.Application;
 import org.onebusaway.android.io.elements.ObaStop;
@@ -31,6 +33,7 @@ import org.onebusaway.android.ui.survey.utils.SurveyUtils;
 import org.onebusaway.android.ui.survey.utils.SurveyViewUtils;
 import org.onebusaway.android.ui.survey.activities.SurveyWebViewActivity;
 import org.onebusaway.android.ui.survey.adapter.SurveyAdapter;
+import org.onebusaway.android.ui.survey.entity.Survey;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -64,6 +67,8 @@ public class SurveyManager extends SurveyViewUtils implements SurveyActionsListe
     private String externalSurveyUrl = null;
     // true if we have a question as an external survey
     private Integer externalSurveyResult = 0;
+    // True when the current survey was loaded from a draft record
+    private boolean isRestoredFromDraft = false;
 
     public SurveyManager(Context context, View surveyView, Boolean isVisibleOnStops, SurveyListener surveyListener) {
         super(surveyView, context, surveyListener);
@@ -93,16 +98,32 @@ public class SurveyManager extends SurveyViewUtils implements SurveyActionsListe
     /**
      * Updates the UI with the current survey questions and handles external survey results.
      * - Handles the survey result type.
-     * - Displays the hero question (first question in the list).
+     * - If restored from draft with updateSurveyPath, skip hero and show bottom sheet directly.
+     * - If restored from draft without updateSurveyPath, show hero question pre-filled.
+     * - Otherwise, displays the hero question normally.
      */
     private void updateSurveyUI() {
         List<StudyResponse.Surveys.Questions> questionsList = getCurrentSurvey().getQuestions();
         externalSurveyResult = SurveyUtils.checkExternalSurvey(questionsList);
         Log.d("SurveyState", "External survey result: " + externalSurveyResult);
 
+        // If restored from draft AND hero was already submitted, go directly to bottom sheet
+        if (isRestoredFromDraft && updateSurveyPath != null) {
+            handleSurveyResult(externalSurveyResult, questionsList);
+            // Hide the hero card since the hero question was already submitted
+            surveyView.setVisibility(View.GONE);
+            showAllSurveyQuestions();
+            initSurveyAdapter(context, bottomSheetSurveyRecyclerView);
+            return;
+        }
+
         handleSurveyResult(externalSurveyResult, questionsList);
         // Show the hero question
         showHeroQuestion(context, questionsList.get(0));
+        // Pre-fill hero question if restored from draft
+        if (isRestoredFromDraft) {
+            SurveyViewUtils.preFillHeroQuestion(surveyView, questionsList.get(0));
+        }
     }
 
     /**
@@ -363,10 +384,10 @@ public class SurveyManager extends SurveyViewUtils implements SurveyActionsListe
     }
 
     private void showAllSurveyQuestions() {
-        surveyBottomSheet = SurveyViewUtils.createSurveyBottomSheetDialog(context);
+        surveyBottomSheet = SurveyViewUtils.createSurveyBottomSheetDialog(context, this);
         initSurveyQuestionsBottomSheet(context);
         SurveyViewUtils.setupBottomSheetBehavior(surveyBottomSheet);
-        SurveyViewUtils.setupBottomSheetCloseButton(context, surveyBottomSheet);
+        SurveyViewUtils.setupBottomSheetCloseButton(context, surveyBottomSheet, this);
         setSubmitSurveyButton();
         surveyBottomSheet.show();
     }
@@ -412,6 +433,10 @@ public class SurveyManager extends SurveyViewUtils implements SurveyActionsListe
 
         if (curSurveyIndex == -1) return;
         curSurveyID = getCurrentSurvey().getId();
+
+        // Restore draft if one exists
+        restoreDraftIfAvailable();
+
         addSurveyView();
     }
 
@@ -537,5 +562,149 @@ public class SurveyManager extends SurveyViewUtils implements SurveyActionsListe
     @Override
     public void onCancelSurvey() {
         // By default will dismiss the survey dialog
+    }
+
+    /**
+     * Saves the current survey progress as a draft and removes the survey view.
+     * Called when user chooses "Save for Later" or dismisses the bottom sheet.
+     */
+    @Override
+    public void onSaveForLater() {
+        saveDraftAndRemoveView();
+    }
+
+    /**
+     * Called when the bottom sheet is dismissed (back press or close button confirmed).
+     * Saves draft answers before hiding the bottom sheet.
+     */
+    public void onBottomSheetDismiss() {
+        saveDraftAndRemoveView();
+        if (surveyBottomSheet != null) {
+            surveyBottomSheet.hide();
+        }
+    }
+
+    private void saveDraftAndRemoveView() {
+        String heroDraft = collectHeroDraftAnswer();
+        String bsDraft = collectBottomSheetDraftAnswers();
+        SurveyDbHelper.saveDraftSurvey(context, getCurrentSurvey(), heroDraft, bsDraft, updateSurveyPath);
+        SurveyUtils.remindUserLater(context);
+        handleRemoveSurvey();
+    }
+
+    /**
+     * Collects the hero question answer from the live view and serializes it as JSON.
+     */
+    private String collectHeroDraftAnswer() {
+        List<StudyResponse.Surveys.Questions> questions = getCurrentSurvey().getQuestions();
+        if (questions.isEmpty()) return null;
+        StudyResponse.Surveys.Questions heroQuestion = questions.get(0);
+        String type = heroQuestion.getContent().getType();
+        // Skip non-answerable types
+        if (type.equals(SurveyUtils.LABEL) || type.equals(SurveyUtils.EXTERNAL_SURVEY)) return null;
+        String answer = SurveyUtils.getHeroQuestionAnswerFromView(type, surveyView);
+        if (answer == null || answer.isEmpty() || answer.equals("[]")) return null;
+        try {
+            JSONObject json = new JSONObject();
+            json.put("question_id", heroQuestion.getId());
+            json.put("question_type", type);
+            json.put("answer", answer);
+            return json.toString();
+        } catch (JSONException e) {
+            Log.e("DraftSave", "Error serializing hero answer", e);
+            return null;
+        }
+    }
+
+    /**
+     * Collects bottom-sheet question answers from the model objects and serializes as JSON.
+     * Keys are question IDs for resilience to question reordering between sessions.
+     */
+    private String collectBottomSheetDraftAnswers() {
+        List<StudyResponse.Surveys.Questions> questions = getCurrentSurvey().getQuestions();
+        JSONObject result = new JSONObject();
+        // Start at index 1 (skip hero question)
+        for (int i = 1; i < questions.size(); i++) {
+            StudyResponse.Surveys.Questions q = questions.get(i);
+            String type = q.getContent().getType();
+            if (type.equals(SurveyUtils.LABEL) || type.equals(SurveyUtils.EXTERNAL_SURVEY)) continue;
+            try {
+                JSONObject entry = new JSONObject();
+                entry.put("type", type);
+                if (type.equals(SurveyUtils.CHECK_BOX_QUESTION)) {
+                    if (q.getMultipleAnswer() != null && !q.getMultipleAnswer().isEmpty()) {
+                        entry.put("answers", new JSONArray(q.getMultipleAnswer()));
+                        result.put(String.valueOf(q.getId()), entry);
+                    }
+                } else {
+                    if (q.getQuestionAnswer() != null && !q.getQuestionAnswer().isEmpty()) {
+                        entry.put("answer", q.getQuestionAnswer());
+                        result.put(String.valueOf(q.getId()), entry);
+                    }
+                }
+            } catch (JSONException e) {
+                Log.e("DraftSave", "Error serializing answer for question " + q.getId(), e);
+            }
+        }
+        return result.length() > 0 ? result.toString() : null;
+    }
+
+    /**
+     * Restores draft answers from the database into the current survey's Questions objects.
+     * Sets isRestoredFromDraft = true if a draft was found and restored.
+     */
+    private void restoreDraftIfAvailable() {
+        if (curSurveyID == null) return;
+        Survey draftSurvey = SurveyDbHelper.getSurveyDraft(context, curSurveyID);
+        if (draftSurvey == null) return;
+
+        List<StudyResponse.Surveys.Questions> questions = getCurrentSurvey().getQuestions();
+
+        // Restore hero answer (index 0)
+        if (draftSurvey.getDraft_answers() != null) {
+            try {
+                JSONObject heroJson = new JSONObject(draftSurvey.getDraft_answers());
+                String answer = heroJson.optString("answer", "");
+                if (!answer.isEmpty() && !questions.isEmpty()) {
+                    questions.get(0).setQuestionAnswer(answer);
+                }
+            } catch (JSONException e) {
+                Log.e("DraftRestore", "Error parsing hero draft", e);
+            }
+        }
+
+        // Restore bottom sheet answers (index 1+)
+        if (draftSurvey.getDraft_bottom_sheet_answers() != null) {
+            try {
+                JSONObject bsJson = new JSONObject(draftSurvey.getDraft_bottom_sheet_answers());
+                for (int i = 1; i < questions.size(); i++) {
+                    String qId = String.valueOf(questions.get(i).getId());
+                    if (bsJson.has(qId)) {
+                        JSONObject entry = bsJson.getJSONObject(qId);
+                        String type = entry.optString("type");
+                        if (type.equals(SurveyUtils.CHECK_BOX_QUESTION)) {
+                            JSONArray arr = entry.getJSONArray("answers");
+                            List<String> answers = new ArrayList<>();
+                            for (int j = 0; j < arr.length(); j++) {
+                                answers.add(arr.getString(j));
+                            }
+                            questions.get(i).setMultipleAnswer(answers);
+                        } else {
+                            questions.get(i).setQuestionAnswer(entry.optString("answer", ""));
+                        }
+                    }
+                }
+            } catch (JSONException e) {
+                Log.e("DraftRestore", "Error parsing bottom sheet draft", e);
+            }
+        }
+
+        // Restore updateSurveyPath
+        if (draftSurvey.getUpdate_survey_path() != null) {
+            this.updateSurveyPath = draftSurvey.getUpdate_survey_path();
+        }
+
+        isRestoredFromDraft = true;
+        Log.d("DraftRestore", "Draft restored for survey " + curSurveyID);
     }
 }

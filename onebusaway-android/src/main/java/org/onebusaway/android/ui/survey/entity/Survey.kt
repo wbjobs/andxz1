@@ -16,5 +16,14 @@ import androidx.room.PrimaryKey
     )]
 )
 data class Survey(
-    @PrimaryKey val survey_id: Int, val study_id: Int, val name: String, val state:Int
+    @PrimaryKey val survey_id: Int,
+    val study_id: Int,
+    val name: String,
+    val state: Int,
+    /** JSON holding the hero-question answer when state == SURVEY_DRAFT */
+    val draft_answers: String? = null,
+    /** JSON holding bottom-sheet question answers when state == SURVEY_DRAFT */
+    val draft_bottom_sheet_answers: String? = null,
+    /** Server-side submission path for remaining questions, saved with draft */
+    val update_survey_path: String? = null
 )

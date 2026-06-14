@@ -7,4 +7,5 @@ public interface SurveyActionsListener {
     void onSkipSurvey();
     void onRemindMeLater();
     void onCancelSurvey();
+    void onSaveForLater();
 }
