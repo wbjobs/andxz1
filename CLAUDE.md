@@ -21,6 +21,9 @@ OneBusAway for Android is a real-time transit information app providing bus arri
 # Full CI check (tests + lint)
 ./gradlew test check connectedObaGoogleDebugAndroidTest
 
+# Validate all white-label brands (resources, app_name, %1$s overrides, Firebase coverage)
+./gradlew validateBrands
+
 # Start app manually after install
 adb shell am start -n com.joulespersecond.seattlebusbot/org.onebusaway.android.ui.HomeActivity
 ```
@@ -56,7 +59,7 @@ Configuration is in the `play {}` block of `onebusaway-android/build.gradle`. De
 
 The project uses two flavor dimensions:
 - **Platform**: `google` (Google Play release)
-- **Brand**: `oba` (original OneBusAway), `agencyX`, `agencyY` (sample rebrands)
+- **Brand**: `oba` (original OneBusAway), `agencyX`, `agencyY`, `kiedybus` (sample/white-label rebrands)
 
 Default variant: `obaGoogleDebug`
 
@@ -143,6 +146,22 @@ The app supports multiple OBA server deployments. Region configuration:
 ## White-Label / Branding
 
 The app supports white-labeling via Gradle product flavors. See `REBRANDING.md` for full documentation.
+
+### Brand tooling
+
+```bash
+# Scaffold a new brand (flavor file + src/<name>/res skeleton + placeholder google-services client)
+./gradlew scaffoldBrand -Pbrand=<name> -PappId=<applicationId> [-PfixedRegion=true] [-PappName="Name"]
+
+# Validate every brand: resources, app_name, %1$s placeholder consistency, google-services coverage
+# (also runs as part of `check` and before the Google Services tasks)
+./gradlew validateBrands
+
+# List every brand, its applicationId, Firebase coverage, and the Build Variant names it produces
+./gradlew brandReport
+```
+
+Pass `-PbrandFilter=<name>[,<name>...]` to any build to configure only the listed brands' variants. The tooling lives in `onebusaway-android/flavors/brand-tooling.gradle`; see `flavors/README.md` for details.
 
 ### Branded String Pattern
 Strings containing the app name use `%1$s` placeholders that are replaced at runtime:

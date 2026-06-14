@@ -1,0 +1,574 @@
+/*
+ * Copyright (C) 2024 OneBusAway contributors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/*
+ * White-Label Brand Tooling
+ * =========================
+ *
+ * Onboarding + safety net for white-label brands. Applied from build.gradle after
+ * flavors/load-flavors.gradle. Provides three tasks plus an opt-in variant filter:
+ *
+ *   ./gradlew scaffoldBrand -Pbrand=<name> -PappId=<applicationId> [-PfixedRegion=true] [-PappName="Name"]
+ *       Generate a new brand: flavors/<name>.gradle, src/<name>/res skeleton, and a
+ *       placeholder google-services.json client entry so the first build succeeds.
+ *
+ *   ./gradlew validateBrands
+ *       Fail-fast validation of every brand: required resources, app_name, %1$s placeholder
+ *       consistency in brand string overrides, and google-services.json coverage. Wired into
+ *       `check` and into the Google Services tasks so missing config fails with a clear,
+ *       actionable message instead of the plugin's cryptic "No matching client found".
+ *
+ *   ./gradlew brandReport
+ *       Read-only report: every brand, its applicationId, Firebase coverage, and the concrete
+ *       Build Variant names it produces (e.g. agencyXGoogleDebug).
+ *
+ *   -PbrandFilter=<name>[,<name>...]
+ *       Opt-in. Configures only the listed brands' variants (declutters Build Variants).
+ *       Unset = no filtering = identical to default behavior.
+ *
+ * The `oba` brand is intentionally exempt from resource checks: it brands via src/main
+ * (app_name = "OneBusAway") and has no src/oba/ directory.
+ */
+
+// ---------------------------------------------------------------------------
+// Shared helpers
+// ---------------------------------------------------------------------------
+
+def REQUIRED_LAUNCHER_DENSITIES = ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']
+
+def cap = { String s -> (s == null || s.isEmpty()) ? s : s.substring(0, 1).toUpperCase() + s.substring(1) }
+
+// All product flavors on the "brand" dimension.
+def brandFlavors = { project.android.productFlavors.findAll { it.dimension == 'brand' } }
+
+// All product flavors on the "platform" dimension (google, maplibre, ...).
+def platformNames = { project.android.productFlavors.findAll { it.dimension == 'platform' }*.name }
+
+def buildTypeNames = { project.android.buildTypes*.name }
+
+// isDefault is a Property<Boolean> on modern AGP; read it defensively.
+def isDefaultFlavor = { f ->
+    try {
+        return f.getIsDefault().getOrElse(false)
+    } catch (ignored1) {
+        try {
+            return (f.isDefault as boolean)
+        } catch (ignored2) {
+            return false
+        }
+    }
+}
+
+// Consistent one-line-per-finding console output for a single brand.
+def printBrandResult = { String brand, appId, List brandErrors, List brandWarnings, boolean usesMain ->
+    def status = brandErrors.isEmpty() ? (brandWarnings.isEmpty() ? '[OK]  ' : '[WARN]') : '[FAIL]'
+    println "${status} ${brand}  (${appId ?: 'no applicationId'})${usesMain ? '  - brands via src/main' : ''}"
+    brandErrors.each { println "         x ${it.readLines().first()}" }
+    brandWarnings.each { println "         ! ${it.readLines().first()}" }
+}
+
+// Set of package names that have a client entry in the root google-services.json.
+def gsPackageNames = {
+    def gsFile = project.file('google-services.json')
+    def names = [] as Set
+    if (gsFile.exists()) {
+        def json = new groovy.json.JsonSlurper().parse(gsFile)
+        json.client?.each { c ->
+            def pkg = c?.client_info?.android_client_info?.package_name
+            if (pkg) {
+                names << pkg.toString()
+            }
+        }
+    }
+    return names
+}
+
+// Names of strings in src/main that contain the %1$s placeholder (must be preserved by overrides).
+def mainPlaceholderNames = {
+    def names = [] as Set
+    def mainStrings = project.file('src/main/res/values/strings.xml')
+    if (mainStrings.exists()) {
+        def xml = new groovy.xml.XmlSlurper().parse(mainStrings)
+        xml.string.each { s ->
+            if (s.text().contains('%1$s')) {
+                names << s.@name.toString()
+            }
+        }
+    }
+    return names
+}
+
+// ---------------------------------------------------------------------------
+// Generated-file templates (used by scaffoldBrand)
+// ---------------------------------------------------------------------------
+
+def flavorFileContent = { String brand, String appId, boolean fixed, String appName ->
+    def header = """/*
+ * ${appName} - White-Label Brand (generated by scaffoldBrand)
+ *
+ * Replace every TODO before publishing. See flavors/README.md and REBRANDING.md.
+ * Mirrors the structure of ${fixed ? 'agencyY.gradle (fixed-region)' : 'agencyX.gradle (multi-region)'}.
+ */
+
+android.productFlavors {
+    ${brand} {
+        dimension "brand"
+        applicationId "${appId}" // Unique listing of this brand on the app store
+        manifestPlaceholders = [databaseAuthority: applicationId.toString() + '.provider']
+        buildConfigField "int", "ARRIVAL_INFO_STYLE", "0" // 0 = Style A, 1 = Style B (see BuildFlavorConstants)
+        buildConfigField "boolean", "USE_FIXED_REGION", "${fixed}"
+        buildConfigField "boolean", "USE_PELIAS_GEOCODING", "true"
+        buildConfigField "String", "PELIAS_API_KEY", '"' + getPeliasKey("${brand}") + '"'
+"""
+    def regionBlock
+    if (fixed) {
+        regionBlock = """        // Fixed region info that the app will use. TODO: fill in real values.
+        buildConfigField "String", "FIXED_REGION_NAME", '"TODO ${appName} Region"'
+        buildConfigField "String", "FIXED_REGION_OBA_BASE_URL", '"https://api.example.com/api"'
+        buildConfigField "String", "FIXED_REGION_SIRI_BASE_URL", "null"
+        buildConfigField "double", "FIXED_REGION_BOUNDS_LAT", "0"
+        buildConfigField "double", "FIXED_REGION_BOUNDS_LON", "0"
+        buildConfigField "double", "FIXED_REGION_BOUNDS_LAT_SPAN", "0"
+        buildConfigField "double", "FIXED_REGION_BOUNDS_LON_SPAN", "0"
+        buildConfigField "String", "FIXED_REGION_LANG", '"en_US"'
+        buildConfigField "String", "FIXED_REGION_CONTACT_EMAIL", '"TODO@example.com"'
+"""
+    } else {
+        regionBlock = """        // Multi-region brand: the app discovers regions from the Regions API.
+        // These fields must be defined so the flavor compiles, but are unused at runtime.
+        buildConfigField "String", "FIXED_REGION_NAME", "null"
+        buildConfigField "String", "FIXED_REGION_OBA_BASE_URL", "null"
+        buildConfigField "String", "FIXED_REGION_SIRI_BASE_URL", "null"
+        buildConfigField "double", "FIXED_REGION_BOUNDS_LAT", "0"
+        buildConfigField "double", "FIXED_REGION_BOUNDS_LON", "0"
+        buildConfigField "double", "FIXED_REGION_BOUNDS_LAT_SPAN", "0"
+        buildConfigField "double", "FIXED_REGION_BOUNDS_LON_SPAN", "0"
+        buildConfigField "String", "FIXED_REGION_LANG", "null"
+        buildConfigField "String", "FIXED_REGION_CONTACT_EMAIL", "null"
+"""
+    }
+    def tail = """        buildConfigField "boolean", "FIXED_REGION_SUPPORTS_OBA_DISCOVERY_APIS", "true"
+        buildConfigField "boolean", "FIXED_REGION_SUPPORTS_OBA_REALTIME_APIS", "true"
+        buildConfigField "boolean", "FIXED_REGION_SUPPORTS_SIRI_REALTIME_APIS", "false"
+        buildConfigField "String", "FIXED_REGION_TWITTER_URL", "null"
+        buildConfigField "String", "FIXED_REGION_STOP_INFO_URL", "null"
+        buildConfigField "String", "FIXED_REGION_OPEN311_JURISDICTION_ID", "null"
+        buildConfigField "String", "FIXED_REGION_OPEN311_API_KEY", "null"
+        buildConfigField "String", "FIXED_REGION_OPEN311_BASE_URL", "null"
+        buildConfigField "String", "FIXED_REGION_OTP_BASE_URL", "null"
+        buildConfigField "String", "FIXED_REGION_OTP_CONTACT_EMAIL", "null"
+        buildConfigField "boolean", "FIXED_REGION_SUPPORTS_OTP_BIKESHARE", "false"
+        buildConfigField "String", "FIXED_REGION_PAYMENT_ANDROID_APP_ID", "null"
+        buildConfigField "String", "FIXED_REGION_PAYMENT_WARNING_TITLE", "null"
+        buildConfigField "String", "FIXED_REGION_PAYMENT_WARNING_BODY", "null"
+        buildConfigField "boolean", "FIXED_REGION_TRAVEL_BEHAVIOR_DATA_COLLECTION", "false"
+        buildConfigField "boolean", "FIXED_REGION_ENROLL_PARTICIPANTS_IN_STUDY", "false"
+        buildConfigField "String", "FIXED_REGION_SIDECAR_BASE_URL", "null"
+        buildConfigField "String", "FIXED_REGION_PLAUSIBLE_ANALYTICS_SERVER_URL", "null"
+    }
+}
+"""
+    return header + regionBlock + tail
+}
+
+def stringsXmlContent = { String appName ->
+    return """<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Generated by scaffoldBrand.
+
+    Thanks to the %1\$s placeholder system you usually only need app_name here.
+    Override other strings only if your brand has different UI (e.g. different stop dot color).
+    See src/main/res/values/strings.xml for strings you may override.
+-->
+<resources>
+    <string name="app_name">${appName}</string>
+</resources>
+"""
+}
+
+def colorsXmlContent = {
+    return '''<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated by scaffoldBrand. TODO: replace placeholder colors with your brand palette. -->
+<!-- Material 3 colors: https://material-foundation.github.io/material-theme-builder -->
+<resources>
+    <color name="brand_color">#3F51B5</color>
+    <color name="brand_color_dark">#303F9F</color>
+    <color name="theme_muted">#C5CAE9</color>
+    <color name="theme_accent">#3D5AFE</color>
+    <color name="tutorial_background">#df3F51B5</color>
+    <color name="ic_launcher_background">#3F51B5</color>
+    <!-- Keep on-time arrivals green even if your theme isn't green -->
+    <color name="stop_info_ontime">#4CAF50</color>
+</resources>
+'''
+}
+
+def colorsNightXmlContent = {
+    return '''<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated by scaffoldBrand. TODO: replace placeholder dark-theme colors. -->
+<resources>
+    <color name="brand_color">#9FA8DA</color>
+    <color name="brand_color_dark">#7986CB</color>
+    <color name="theme_muted">#3949AB</color>
+    <color name="theme_accent">#8C9EFF</color>
+</resources>
+'''
+}
+
+def doNotTranslateXmlContent = {
+    return '''<?xml version="1.0" encoding="utf-8"?>
+<!-- DO NOT TRANSLATE ANY STRINGS IN THIS FILE. Generated by scaffoldBrand. -->
+<resources>
+    <!-- TODO: Google Maps API key restricted to this brand's applicationId + SHA-1. -->
+    <string name="apiv2_key">TODO_REPLACE_WITH_YOUR_GOOGLE_MAPS_API_KEY</string>
+
+    <!-- Only if using a custom regions API:
+    <string name="regions_api_url">https://your-domain.com/regions.json</string>
+    -->
+</resources>
+'''
+}
+
+// A structurally-valid placeholder google-services client block (indented for the root file's
+// `client` array). Lets the Google Services plugin resolve the new applicationId so the build
+// succeeds; runtime Firebase stays inert until real values are dropped in.
+def googleServicesClientBlock = { String appId ->
+    return """    {
+      "client_info": {
+        "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
+        "android_client_info": {
+          "package_name": "${appId}"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "TODO_REPLACE_WITH_FIREBASE_API_KEY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }"""
+}
+
+// ---------------------------------------------------------------------------
+// validateBrands
+// ---------------------------------------------------------------------------
+
+tasks.register('validateBrands') {
+    group = 'verification'
+    description = 'Validates every white-label brand: resources, app_name, %1$s overrides, and google-services coverage'
+
+    doLast {
+        def gsPkgs = gsPackageNames()
+        def placeholderNames = mainPlaceholderNames()
+        def errors = []
+        def warnings = []
+
+        println "\nValidating ${brandFlavors().size()} brand flavor(s)...\n"
+
+        brandFlavors().each { flavor ->
+            def brand = flavor.name
+            def appId = flavor.applicationId
+            def brandErrors = []
+            def brandWarnings = []
+            def usesMain = (brand == 'oba')
+
+            // --- Firebase coverage (applies to ALL brands, including oba) ---
+            if (appId == null) {
+                brandErrors << "Brand '${brand}' has no applicationId set in flavors/${brand}.gradle."
+            } else if (!gsPkgs.contains(appId.toString())) {
+                brandErrors << """Brand '${brand}' (applicationId '${appId}') has no client entry in google-services.json.
+      The Google Services plugin will fail the build. Add this to the "client" array in
+      onebusaway-android/google-services.json (replace TODO values with real Firebase config),
+      or run: ./gradlew scaffoldBrand -Pbrand=${brand} -PappId=${appId}
+${googleServicesClientBlock(appId.toString())}"""
+            }
+
+            if (usesMain) {
+                // oba brands via src/main; skip resource checks.
+                printBrandResult(brand, appId, brandErrors, brandWarnings, true)
+                errors.addAll(brandErrors)
+                warnings.addAll(brandWarnings)
+                return
+            }
+
+            def resDir = project.file("src/${brand}/res")
+            if (!resDir.exists()) {
+                brandErrors << "Brand '${brand}' is missing its resource directory src/${brand}/res. " +
+                        "Run: ./gradlew scaffoldBrand -Pbrand=${brand} -PappId=${appId ?: 'your.app.id'}"
+            } else {
+                // --- app_name (required) ---
+                def stringsFile = new File(resDir, 'values/strings.xml')
+                if (!stringsFile.exists()) {
+                    brandErrors << "Brand '${brand}' is missing src/${brand}/res/values/strings.xml (must define app_name)."
+                } else {
+                    def appNameVal = null
+                    def xml = new groovy.xml.XmlSlurper().parse(stringsFile)
+                    def node = xml.string.find { it.@name.toString() == 'app_name' }
+                    if (node != null) {
+                        appNameVal = node.text()?.trim()
+                    }
+                    if (!appNameVal) {
+                        brandErrors << "Brand '${brand}' does not define a non-blank app_name in src/${brand}/res/values/strings.xml."
+                    } else if (appNameVal.equalsIgnoreCase('OneBusAway')) {
+                        brandWarnings << "Brand '${brand}' app_name is still \"OneBusAway\" - set your own brand name."
+                    }
+                }
+
+                // --- %1$s placeholder consistency across ALL brand string files ---
+                project.fileTree(resDir) { include 'values/strings.xml', 'values-*/strings.xml' }.each { sf ->
+                    def rel = "src/${brand}/res/${resDir.toPath().relativize(sf.toPath())}".replace('\\', '/')
+                    def sx = new groovy.xml.XmlSlurper().parse(sf)
+                    sx.string.each { s ->
+                        def n = s.@name.toString()
+                        def v = s.text()
+                        if (placeholderNames.contains(n) && !v.contains('%1$s')) {
+                            brandErrors << "[${rel}] String '${n}' overrides a base string that uses %1\$s but drops the " +
+                                    "placeholder. This causes a runtime MissingFormatArgumentException - add %1\$s back."
+                        }
+                        if (n != 'app_name' && v.toLowerCase().contains('onebusaway')) {
+                            brandWarnings << "[${rel}] String '${n}' hardcodes \"OneBusAway\" - consider using %1\$s instead."
+                        }
+                    }
+                }
+
+                // --- Recommended resources (warnings only) ---
+                ['values/colors.xml', 'values-night/colors.xml', 'values/do_not_translate.xml'].each { rel ->
+                    if (!new File(resDir, rel).exists()) {
+                        brandWarnings << "Missing src/${brand}/res/${rel} (recommended)."
+                    }
+                }
+
+                // --- Launcher icons (warnings only) ---
+                def missingDensities = REQUIRED_LAUNCHER_DENSITIES.findAll { d ->
+                    !new File(resDir, "mipmap-${d}/ic_launcher.png").exists()
+                }
+                if (!missingDensities.isEmpty()) {
+                    brandWarnings << "Missing launcher icon(s) ic_launcher.png for: ${missingDensities.join(', ')} " +
+                            "(app will use the default Android icon for those densities)."
+                }
+                def hasRound = REQUIRED_LAUNCHER_DENSITIES.any { d -> new File(resDir, "mipmap-${d}/ic_launcher_round.png").exists() }
+                def hasAdaptive = new File(resDir, 'mipmap-anydpi-v26/ic_launcher.xml').exists()
+                if (!hasRound && !hasAdaptive) {
+                    brandWarnings << "No ic_launcher_round.png or adaptive mipmap-anydpi-v26/ic_launcher.xml found (recommended)."
+                }
+
+                // --- Maps key (info-level warning) ---
+                def dnt = new File(resDir, 'values/do_not_translate.xml')
+                def hasOwnMapsKey = false
+                if (dnt.exists()) {
+                    def dx = new groovy.xml.XmlSlurper().parse(dnt)
+                    hasOwnMapsKey = dx.string.any { it.@name.toString() == 'apiv2_key' }
+                }
+                if (!hasOwnMapsKey) {
+                    brandWarnings << "No apiv2_key override - inherits the main Google Maps key. Add your own for production."
+                }
+            }
+
+            printBrandResult(brand, appId, brandErrors, brandWarnings, false)
+            errors.addAll(brandErrors)
+            warnings.addAll(brandWarnings)
+        }
+
+        if (!warnings.isEmpty()) {
+            println "\n${warnings.size()} warning(s) (non-blocking)."
+        }
+
+        if (!errors.isEmpty()) {
+            println "\n========================================================================"
+            println "BRAND VALIDATION FAILED - ${errors.size()} error(s):\n"
+            errors.eachWithIndex { e, i -> println "  ${i + 1}. ${e}\n" }
+            println "========================================================================"
+            throw new GradleException("Brand validation failed with ${errors.size()} error(s). See messages above.")
+        }
+
+        println "\nAll brands valid.\n"
+    }
+}
+
+// ---------------------------------------------------------------------------
+// brandReport
+// ---------------------------------------------------------------------------
+
+tasks.register('brandReport') {
+    group = 'help'
+    description = 'Lists every brand, its Firebase coverage, and the Build Variant names it produces'
+
+    doLast {
+        def gsPkgs = gsPackageNames()
+        def platforms = platformNames()
+        def types = buildTypeNames()
+
+        println "\nWhite-label brands (${brandFlavors().size()}):\n"
+        brandFlavors().each { flavor ->
+            def brand = flavor.name
+            def appId = flavor.applicationId
+            def srcPresent = (brand == 'oba') ? 'src/main' : (project.file("src/${brand}/res").exists() ? 'yes' : 'MISSING')
+            def firebase = (appId != null && gsPkgs.contains(appId.toString())) ? 'yes' : 'MISSING'
+            println "  ${brand}${isDefaultFlavor(flavor) ? '  (default)' : ''}"
+            println "      applicationId : ${appId ?: '(none)'}"
+            println "      resources     : ${srcPresent}"
+            println "      firebase      : ${firebase}"
+            def variants = []
+            platforms.each { p -> types.each { t -> variants << "${brand}${cap(p)}${cap(t)}" } }
+            println "      variants      : ${variants.join(', ')}"
+            println ""
+        }
+        println "Tip: limit visible variants with -PbrandFilter=<name>[,<name>...]\n"
+    }
+}
+
+// ---------------------------------------------------------------------------
+// scaffoldBrand
+// ---------------------------------------------------------------------------
+
+tasks.register('scaffoldBrand') {
+    group = 'build setup'
+    description = 'Scaffolds a new white-label brand: -Pbrand=<name> -PappId=<applicationId> [-PfixedRegion=true] [-PappName="Name"]'
+
+    doLast {
+        def brand = project.findProperty('brand')
+        def appId = project.findProperty('appId')
+        def fixed = project.findProperty('fixedRegion')?.toString()?.equalsIgnoreCase('true') ?: false
+        def appName = project.findProperty('appName')?.toString() ?: brand
+
+        def usage = "Usage: ./gradlew scaffoldBrand -Pbrand=<name> -PappId=<applicationId> [-PfixedRegion=true] [-PappName=\"Display Name\"]"
+
+        if (!brand) {
+            throw new GradleException("Missing -Pbrand=<name>.\n${usage}")
+        }
+        brand = brand.toString()
+        if (!(brand ==~ /[a-z][A-Za-z0-9]*/)) {
+            throw new GradleException("Invalid brand name '${brand}'. Use lowerCamelCase letters/digits, e.g. 'myCity'.\n${usage}")
+        }
+        if (brand in ['oba', 'google', 'maplibre', 'debug', 'release', 'main', 'androidTest', 'test']) {
+            throw new GradleException("Brand name '${brand}' is reserved. Choose another.")
+        }
+        if (!appId) {
+            throw new GradleException("Missing -PappId=<applicationId>.\n${usage}")
+        }
+        appId = appId.toString()
+        if (!(appId ==~ /[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+/)) {
+            throw new GradleException("Invalid applicationId '${appId}'. Use a valid package name, e.g. 'com.mycity.transit'.\n${usage}")
+        }
+
+        def flavorFile = project.file("flavors/${brand}.gradle")
+        def brandSrc = project.file("src/${brand}")
+        if (flavorFile.exists()) {
+            throw new GradleException("flavors/${brand}.gradle already exists - refusing to overwrite. Delete it first to regenerate.")
+        }
+        if (brandSrc.exists()) {
+            throw new GradleException("src/${brand} already exists - refusing to overwrite. Delete it first to regenerate.")
+        }
+
+        def created = []
+
+        // 1) Flavor config
+        flavorFile.text = flavorFileContent(brand, appId, fixed, appName.toString())
+        created << "flavors/${brand}.gradle"
+
+        // 2) Resource skeleton
+        def resValues = new File(brandSrc, 'res/values')
+        def resNight = new File(brandSrc, 'res/values-night')
+        resValues.mkdirs()
+        resNight.mkdirs()
+        new File(resValues, 'strings.xml').text = stringsXmlContent(appName.toString())
+        new File(resValues, 'colors.xml').text = colorsXmlContent()
+        new File(resValues, 'do_not_translate.xml').text = doNotTranslateXmlContent()
+        new File(resNight, 'colors.xml').text = colorsNightXmlContent()
+        created << "src/${brand}/res/values/{strings,colors,do_not_translate}.xml"
+        created << "src/${brand}/res/values-night/colors.xml"
+
+        // 3) google-services.json placeholder client (minimal-diff splice into the root file)
+        def gsNote
+        def gsFile = project.file('google-services.json')
+        if (!gsFile.exists()) {
+            gsNote = "google-services.json not found - create one and add a client for ${appId}."
+        } else {
+            def existing = gsPackageNames()
+            if (existing.contains(appId)) {
+                gsNote = "google-services.json already has a client for ${appId} (left unchanged)."
+            } else {
+                def text = gsFile.text
+                // Tolerate both LF and CRLF line endings (git autocrlf on Windows).
+                def nl = text.contains('\r\n') ? '\r\n' : '\n'
+                def markerFor = { String e -> e + '  ],' + e + '  "configuration_version"' }
+                def idx = text.lastIndexOf(markerFor(nl))
+                if (idx < 0) {
+                    def altNl = (nl == '\n') ? '\r\n' : '\n'
+                    def altIdx = text.lastIndexOf(markerFor(altNl))
+                    if (altIdx >= 0) { nl = altNl; idx = altIdx }
+                }
+                if (idx < 0) {
+                    gsNote = "Could not locate the client array in google-services.json - add a client for ${appId} manually."
+                } else {
+                    def block = googleServicesClientBlock(appId)
+                    if (nl == '\r\n') { block = block.replace('\n', '\r\n') }
+                    def insertion = ',' + nl + block
+                    gsFile.text = text.substring(0, idx) + insertion + text.substring(idx)
+                    created << "google-services.json (added placeholder client for ${appId})"
+                    gsNote = "Added a PLACEHOLDER Firebase client for ${appId} - replace TODO values with real Firebase config."
+                }
+            }
+        }
+
+        println "\nScaffolded brand '${brand}':"
+        created.each { println "  + ${it}" }
+        println "\nNext steps:"
+        println "  1. ${gsNote}"
+        println "  2. Edit src/${brand}/res/values/colors.xml (and values-night) with your brand palette."
+        println "  3. Set your Google Maps key in src/${brand}/res/values/do_not_translate.xml."
+        println "  4. Add launcher icons (ic_launcher.png) to src/${brand}/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/."
+        if (fixed) {
+            println "  5. Fill in the FIXED_REGION_* TODO values in flavors/${brand}.gradle."
+        } else {
+            println "  5. (Optional) Add a Pelias key in gradle.properties: Pelias_${brand}=YOUR_KEY"
+        }
+        println "\nThen run:"
+        println "  ./gradlew validateBrands"
+        println "  ./gradlew assemble${cap(brand)}GoogleDebug\n"
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Opt-in Build Variant visibility filter (-PbrandFilter=name1,name2)
+// ---------------------------------------------------------------------------
+
+if (project.hasProperty('brandFilter')) {
+    def allowed = project.property('brandFilter').toString().split(',')*.trim().findAll { it } as Set
+    if (!allowed.isEmpty()) {
+        androidComponents {
+            beforeVariants(selector().all(), { variantBuilder ->
+                def brand = variantBuilder.productFlavors.find { it.first == 'brand' }?.second
+                if (brand != null && !allowed.contains(brand)) {
+                    variantBuilder.enable = false
+                }
+            })
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Wiring: run validateBrands in CI (`check`) and before the Google Services tasks
+// so a missing client fails with our actionable message, not the plugin's cryptic one.
+// ---------------------------------------------------------------------------
+
+tasks.matching { it.name == 'check' }.configureEach { dependsOn 'validateBrands' }
+tasks.matching { it.name ==~ /process.*GoogleServices/ }.configureEach { dependsOn 'validateBrands' }

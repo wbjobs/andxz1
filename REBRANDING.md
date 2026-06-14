@@ -38,6 +38,8 @@ To build a variant, you need to combine the platform flavor with the brand flavo
 
 ## Creating a New Brand
 
+> **Tooling:** The fastest way to start is `./gradlew scaffoldBrand -Pbrand=<name> -PappId=<applicationId>`, which generates the flavor file, the `src/<name>/res` skeleton, and a placeholder `google-services.json` client so the first build succeeds. After customizing, run `./gradlew validateBrands` to check resources, `app_name`, `%1$s` overrides, and Firebase coverage — this validation also runs in CI as part of `check`. Use `./gradlew brandReport` to list every brand and the Build Variant names it produces. The manual steps below explain what these tasks generate; see `onebusaway-android/flavors/README.md` for full tooling details.
+
 Brand flavors are defined in separate files in the `onebusaway-android/flavors/` directory. This keeps the main `build.gradle` clean and makes it easy to add new brands.
 
 First, we recommend that you review the sample brands (`agencyX`, `agencyY`, `kiedybus`) to see how brands are implemented.

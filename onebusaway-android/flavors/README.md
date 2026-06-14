@@ -16,9 +16,34 @@ flavors/
 └── kiedybus.gradle      # KiedyBus (Poland)
 ```
 
+## Brand tooling
+
+Three Gradle tasks (defined in `flavors/brand-tooling.gradle`) automate onboarding and guard against the most common white-label mistakes:
+
+| Command | Purpose |
+|---|---|
+| `./gradlew scaffoldBrand -Pbrand=<name> -PappId=<applicationId> [-PfixedRegion=true] [-PappName="Name"]` | Generate a new brand: `flavors/<name>.gradle`, the `src/<name>/res` skeleton, and a placeholder `google-services.json` client so the first build succeeds. |
+| `./gradlew validateBrands` | Fail-fast checks for every brand: required resources, a non-blank `app_name`, `%1$s` placeholder consistency in string overrides, and `google-services.json` coverage. Runs automatically as part of `check` (CI) and before the Google Services tasks. |
+| `./gradlew brandReport` | Read-only summary of every brand: `applicationId`, Firebase coverage, and the Build Variant names it produces (e.g. `agencyXGoogleDebug`). |
+
+You can also pass `-PbrandFilter=<name>[,<name>...]` to any build to configure only the listed brands' variants (handy for decluttering the Build Variants panel when many brands exist). Leaving it unset builds every brand as before.
+
 ## Adding a New White-Label Brand
 
-### Step 1: Create Your Flavor Configuration
+### Step 1: Scaffold the brand (recommended)
+
+Run `scaffoldBrand` to generate the flavor config, the `src/<brand>/res` skeleton, and a placeholder `google-services.json` client entry so the first build succeeds:
+
+```bash
+./gradlew scaffoldBrand -Pbrand=mybrand -PappId=com.mybrand.transit
+# Fixed-region brand (single region, like agencyY):
+./gradlew scaffoldBrand -Pbrand=mybrand -PappId=com.mybrand.transit -PfixedRegion=true -PappName="My Brand"
+```
+
+This generates `flavors/mybrand.gradle` and `src/mybrand/res/values/{strings,colors,do_not_translate}.xml` (plus `values-night/colors.xml`), each pre-filled with TODO placeholders. Customize the generated files as described in the steps below, then run `./gradlew validateBrands`.
+
+<details>
+<summary>Manual alternative (without scaffoldBrand)</summary>
 
 Copy `agencyX.gradle` (for multi-region) or `agencyY.gradle` (for fixed-region) and rename it to your brand name:
 
@@ -32,6 +57,7 @@ Edit the file and update:
 2. **Application ID** - Your unique package name (e.g., `com.mybrand.transit`)
 3. **Pelias key reference** - Update `getPeliasKey(name)` (or use empty string)
 4. **Region settings** - Set `USE_FIXED_REGION` and related fields
+</details>
 
 ### Step 2: Create Resource Directory
 
@@ -111,9 +137,12 @@ Add your app's Firebase client info to `google-services.json`. See `REBRANDING.m
 
 The keys cannot be used by other apps or for server-side access.
 
-### Step 5: Build
+### Step 5: Validate and Build
+
+Validate your brand first, then build. `validateBrands` also runs automatically in CI (as part of `check`) and before the Google Services tasks, so catching issues locally saves a round-trip:
 
 ```bash
+./gradlew validateBrands
 ./gradlew assembleMybrandGoogleDebug
 ```
 
@@ -182,7 +211,7 @@ buildConfigField "String", "FIXED_REGION_OBA_BASE_URL", "\"https://api.example.c
 2. Ensure it has the same `%1$s` placeholder as the English version in `values/strings.xml`
 3. Run `./gradlew lint` to check for `StringFormatInvalid` warnings
 
-### New flavor doesn't appear in Android Studio
+### New flavor doesn't appear in Build Variants
 
 **Symptom:** After adding a new flavor file, it doesn't show up in Build Variants.
 
@@ -190,3 +219,5 @@ buildConfigField "String", "FIXED_REGION_OBA_BASE_URL", "\"https://api.example.c
 1. Sync Gradle: File → Sync Project with Gradle Files
 2. If that doesn't work, try: File → Invalidate Caches and Restart
 3. Verify the flavor file is in the `flavors/` directory and ends with `.gradle`
+4. Confirm the brand is registered and see the variant names it should produce: `./gradlew brandReport`
+5. Check that variants aren't being filtered out: a `-PbrandFilter=` value (on the command line or in `gradle.properties`) hides every brand not listed. Remove it to see all brands again.

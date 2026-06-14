@@ -190,6 +190,11 @@ androidComponents {
 // See flavors/README.md for instructions on adding new white-label brands
 apply from: "flavors/load-flavors.gradle"
 
+// White-label brand tooling: scaffoldBrand, validateBrands, brandReport (+ opt-in -PbrandFilter)
+// See flavors/README.md > "Brand tooling". validateBrands runs in `check` and guards the
+// Google Services tasks so a missing client fails with an actionable message.
+apply from: "flavors/brand-tooling.gradle"
+
 /**
  * Gets the Pelias geocoding API key for the given product flavor
  * @param productFlavor the product flavor being built
