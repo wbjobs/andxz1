@@ -58,6 +58,8 @@ import org.onebusaway.android.io.elements.ObaRegion;
 import org.onebusaway.android.provider.ObaContract;
 import org.onebusaway.android.region.ObaRegionsTask;
 import org.onebusaway.android.travelbehavior.io.coroutines.FirebaseDataPusher;
+import org.onebusaway.android.travelbehavior.TravelBehaviorManager;
+import org.onebusaway.android.travelbehavior.utils.TravelBehaviorUtils;
 import org.onebusaway.android.util.BackupUtils;
 import org.onebusaway.android.util.BuildFlavorUtils;
 import org.onebusaway.android.util.ShowcaseViewUtils;
@@ -268,6 +270,7 @@ public class SettingsActivity extends AppCompatActivity
         private Preference mSaveBackup;
         private Preference mRestoreBackup;
         private Preference mRingtonePref;
+        private Preference mTravelBehaviorPref;
         private ListPreference mPreferredUnits;
         private ListPreference mPreferredTempUnits;
         private ListPreference mThemePref;
@@ -293,6 +296,18 @@ public class SettingsActivity extends AppCompatActivity
 
             mAnalyticsPref = findPreference(getString(R.string.preferences_key_analytics));
             mAnalyticsPref.setOnPreferenceChangeListener(this);
+
+            mTravelBehaviorPref = findPreference(getString(R.string.preferences_key_travel_behavior));
+            if (mTravelBehaviorPref != null) {
+                mTravelBehaviorPref.setOnPreferenceChangeListener(this);
+                if (!TravelBehaviorUtils.isTravelBehaviorActiveInRegion()) {
+                    PreferenceCategory aboutCategory = findPreference(
+                            getString(R.string.preferences_category_about));
+                    if (aboutCategory != null) {
+                        aboutCategory.removePreference(mTravelBehaviorPref);
+                    }
+                }
+            }
 
             mHideAlertsPref = findPreference(getString(R.string.preference_key_hide_alerts));
             mHideAlertsPref.setOnPreferenceChangeListener(this);
@@ -513,6 +528,14 @@ public class SettingsActivity extends AppCompatActivity
                 requireActivity().recreate();
             } else if (preference.equals(mAnalyticsPref) && newValue instanceof Boolean) {
                 ObaAnalytics.setSendAnonymousData(mFirebaseAnalytics, (Boolean) newValue);
+            } else if (preference.equals(mTravelBehaviorPref) && newValue instanceof Boolean) {
+                boolean isChecked = (Boolean) newValue;
+                if (!isChecked) {
+                    TravelBehaviorManager.optOutUser();
+                    TravelBehaviorManager.optOutUserOnServer();
+                    new TravelBehaviorManager(null, requireContext().getApplicationContext())
+                            .stopCollectingData();
+                }
             }
             return true;
         }
