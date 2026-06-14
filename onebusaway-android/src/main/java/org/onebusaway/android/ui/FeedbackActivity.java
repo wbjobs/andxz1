@@ -19,6 +19,7 @@ import org.onebusaway.android.R;
 import org.onebusaway.android.app.Application;
 import org.onebusaway.android.io.ObaAnalytics;
 import org.onebusaway.android.nav.NavigationService;
+import org.onebusaway.android.nav.NavigationServiceProvider;
 import org.onebusaway.android.nav.NavigationUploadWorker;
 import org.onebusaway.android.util.PreferenceUtils;
 import org.onebusaway.android.util.UIUtils;
@@ -224,8 +225,15 @@ public class FeedbackActivity extends AppCompatActivity {
         } else {
             wasGoodReminder = false;
         }
+        int getReadyDist = PreferenceUtils.getIntFromString(
+                getString(R.string.preference_key_get_ready_distance),
+                NavigationServiceProvider.DEFAULT_GET_READY_DISTANCE);
+        int pullCordDist = PreferenceUtils.getIntFromString(
+                getString(R.string.preference_key_pull_cord_distance),
+                NavigationServiceProvider.DEFAULT_PULL_CORD_DISTANCE);
         ObaAnalytics.reportDestinationReminderFeedback(mFirebaseAnalytics, wasGoodReminder
-                , ((!isEmpty(feedbackText)) ? feedbackText : null), null);
+                , ((!isEmpty(feedbackText)) ? feedbackText : null), null,
+                getReadyDist, pullCordDist);
         Log.d(TAG, "User feedback logged to Firebase Analytics :: wasGoodReminder - "
                 + wasGoodReminder + ", feedbackText - " + ((!isEmpty(feedbackText)) ? feedbackText : null));
     }

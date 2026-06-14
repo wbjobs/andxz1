@@ -262,8 +262,10 @@ public class ObaAnalytics {
      * @param wasGoodReminder true if the user responded that they got the reminder at the right time, or false if they responded that they did not get the reminder at the right time
      * @param feedbackText plain text feedback submitted by the user, or null if the user didn't enter any feedback text
      * @param fileName the name of the file that was uploaded that contains the data for this particular trip, or null if the user didn't upload data
+     * @param getReadyDistance the configured "Get Ready" alert distance threshold in meters
+     * @param pullCordDistance the configured "Pull the Cord" alert distance threshold in meters
      */
-    public static void reportDestinationReminderFeedback(FirebaseAnalytics analytics, boolean wasGoodReminder, String feedbackText, String fileName) {
+    public static void reportDestinationReminderFeedback(FirebaseAnalytics analytics, boolean wasGoodReminder, String feedbackText, String fileName, int getReadyDistance, int pullCordDistance) {
         if (!isAnalyticsActive()) {
             return;
         }
@@ -280,6 +282,8 @@ public class ObaAnalytics {
         if (!isEmpty(fileName)) {
             bundle.putString(FirebaseAnalytics.Param.LOCATION_ID, fileName);
         }
+        bundle.putInt("get_ready_distance", getReadyDistance);
+        bundle.putInt("pull_cord_distance", pullCordDistance);
         analytics.logEvent(FirebaseAnalytics.Event.SELECT_CONTENT, bundle);
     }
 }

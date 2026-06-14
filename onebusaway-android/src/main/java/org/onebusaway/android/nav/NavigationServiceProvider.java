@@ -26,6 +26,7 @@ import org.onebusaway.android.io.PlausibleAnalytics;
 import org.onebusaway.android.nav.model.Path;
 import org.onebusaway.android.nav.model.PathLink;
 import org.onebusaway.android.ui.TripDetailsActivity;
+import org.onebusaway.android.util.PreferenceUtils;
 import org.onebusaway.android.util.RegionUtils;
 
 import android.app.Notification;
@@ -65,7 +66,22 @@ public class NavigationServiceProvider implements TextToSpeech.OnInitListener {
     private static final long[] VIBRATION_PATTERN = new long[]{
             2000, 1000, 2000, 1000, 2000, 1000, 2000, 1000, 2000, 1000
     };
+    /**
+     * @deprecated Use configurable threshold via
+     * {@link R.string#preference_key_get_ready_distance} instead.
+     * Retained for backward compatibility. Default value for the new
+     * configurable "Get Ready" distance matches this constant.
+     */
+    @Deprecated
     public static final int DISTANCE_THRESHOLD = 200;
+
+    // Default values for configurable thresholds
+    public static final int DEFAULT_GET_READY_DISTANCE = 200;   // meters
+    public static final int DEFAULT_PULL_CORD_DISTANCE = 50;    // meters (reference band)
+    public static final int MIN_GET_READY_DISTANCE = 50;
+    public static final int MAX_GET_READY_DISTANCE = 500;
+    public static final int MIN_PULL_CORD_DISTANCE = 10;
+    public static final int MAX_PULL_CORD_DISTANCE = 150;
 
     // Number of times to repeat voice commands
     private static final int NUM_PULL_CORD_REPEAT = 10;
@@ -97,6 +113,11 @@ public class NavigationServiceProvider implements TextToSpeech.OnInitListener {
 
     SharedPreferences mSettings = Application.getPrefs();  // Shared Prefs
 
+    // Configurable thresholds — resolved from prefs at construction time
+    private int mGetReadyDistance;
+    private int mPullCordDistance;
+    private float mStopDetectorScale;
+
     private String mTripId;             // Trip ID
     private String mStopId;             // Stop ID
 
@@ -110,7 +131,7 @@ public class NavigationServiceProvider implements TextToSpeech.OnInitListener {
         }
         mTripId = tripId;
         mStopId = stopId;
-
+        initThresholds();
     }
 
     public NavigationServiceProvider(String tripId, String stopId, int flag) {
@@ -122,7 +143,35 @@ public class NavigationServiceProvider implements TextToSpeech.OnInitListener {
         }
         mTripId = tripId;
         mStopId = stopId;
+        initThresholds();
     }
+
+    /**
+     * Reads configurable alert thresholds from SharedPreferences.
+     * Falls back to defaults if preferences are not set or invalid.
+     */
+    private void initThresholds() {
+        String keyGetReady = Application.get().getString(R.string.preference_key_get_ready_distance);
+        String keyPullCord = Application.get().getString(R.string.preference_key_pull_cord_distance);
+
+        mGetReadyDistance = clampInt(
+                PreferenceUtils.getIntFromString(keyGetReady, DEFAULT_GET_READY_DISTANCE),
+                MIN_GET_READY_DISTANCE, MAX_GET_READY_DISTANCE);
+
+        mPullCordDistance = clampInt(
+                PreferenceUtils.getIntFromString(keyPullCord, DEFAULT_PULL_CORD_DISTANCE),
+                MIN_PULL_CORD_DISTANCE, MAX_PULL_CORD_DISTANCE);
+
+        mStopDetectorScale = mPullCordDistance / (float) DEFAULT_PULL_CORD_DISTANCE;
+    }
+
+    private static int clampInt(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    public int getGetReadyDistance() { return mGetReadyDistance; }
+    public int getPullCordDistance() { return mPullCordDistance; }
+    public float getStopDetectorScale() { return mStopDetectorScale; }
 
     /**
      * Initialize ProximityCalculator
@@ -197,13 +246,6 @@ public class NavigationServiceProvider implements TextToSpeech.OnInitListener {
     }
 
     /**
-     * Sets the radius of detection for the ProximityListener
-     */
-    public void setRadius(float radius) {
-        mProxCalculator.setRadius(radius);
-    }
-
-    /**
      * Returns true if there is another path link to be navigated as part of the current path that is being navigated, false if there is not another link
      *
      * @return true if there is another path link to be navigated as part of the current path that is being navigated, false if there is not another link
@@ -274,12 +316,6 @@ public class NavigationServiceProvider implements TextToSpeech.OnInitListener {
 
         NavigationServiceProvider mNavProvider;
 
-        private float mRadius = 100;
-        //Defines radius (in meters) for which the Proximity listener should be triggered (Default = 50)
-
-        private float readyRadius = 300;
-        //Defines radius(in meters) for which the Proximity listener should trigger "Get Ready Alert"
-
         private boolean mTrigger = false;
         //Defines whether the Proximity Listener has been triggered (true) or not (false)
 
@@ -306,20 +342,6 @@ public class NavigationServiceProvider implements TextToSpeech.OnInitListener {
         ProximityCalculator(NavigationServiceProvider navProvider) {
             mNavProvider = navProvider;
             Log.d(TAG, "Initializing ProximityCalculator");
-        }
-
-        /**
-         * Getter method for radius value of ProximityListener
-         **/
-        public float getRadius() {
-            return mRadius;
-        }
-
-        /**
-         * Setter method for radius value of ProximityListener
-         **/
-        public void setRadius(float radius) {
-            mRadius = radius;
         }
 
         /**
@@ -427,7 +449,7 @@ public class NavigationServiceProvider implements TextToSpeech.OnInitListener {
          * speed = current speed of the bus;
          */
         boolean StopDetector(float distance_d, int stop_type, float speed) {
-            
+
             /* TODO: This comment was comented to avoid path link switching when the rider is 20 meters away from the bus stop
             if ((distance_d < 20) && (distance_d != -1) && stop_type == 0) {
                 Log.d(TAG,"About to fire Proximity Event from Last Stop Detected");
@@ -439,28 +461,34 @@ public class NavigationServiceProvider implements TextToSpeech.OnInitListener {
             float lastToSecDistance = lastCoords.distanceTo(secondToLastCoords);
             Log.d(TAG, "Detecting stop. distance_d=" +
                     distance_d + ". stop_type=" + stop_type + " speed=" + speed);
+
+            // Scaled distance bands based on configurable pull cord distance
+            float bandOuter = 2.0f * mPullCordDistance;    // was 100
+            float bandMiddle = (float) mPullCordDistance;   // was 50
+            float bandInner = 0.4f * mPullCordDistance;     // was 20
+
             if (stop_type == 1) {
                 /* Check if the bus is on the second to last stop */
-                if ((distance_d > 50) && (distance_d < 100) && (distance_d != -1) && !m100_a) {
+                if ((distance_d > bandMiddle) && (distance_d < bandOuter) && (distance_d != -1) && !m100_a) {
                     m100_a = true;
                     Log.d(TAG, "Case 1: false");
                     return false;
                 }
-                if ((distance_d > 20) && (distance_d < 50) && (distance_d != -1) && !m50_a) {
+                if ((distance_d > bandInner) && (distance_d < bandMiddle) && (distance_d != -1) && !m50_a) {
                     m50_a = true;
                     Log.d(TAG, "Case 2: false");
                     return false;
                 }
-                if ((distance_d < 20) && (distance_d != -1) && !m20_a) {
+                if ((distance_d < bandInner) && (distance_d != -1) && !m20_a) {
                     m20_a = true;
-                    if (speed > 15 && lastToSecDistance < 100) {
+                    if (speed > 15 && lastToSecDistance < bandOuter) {
                         Log.d(TAG, "Case 3: true");
                         return true;
                     }
                     Log.d(TAG, "Case 3: false");
                     return false;
                 }
-                if ((distance_d < 20) && (distance_d != -1) && m20_a && !m20_d) {
+                if ((distance_d < bandInner) && (distance_d != -1) && m20_a && !m20_d) {
                     m20_d = true;
                     if (speed < 10) {
                         Log.d(TAG, "Case 4: false");
@@ -470,7 +498,7 @@ public class NavigationServiceProvider implements TextToSpeech.OnInitListener {
                         return true;
                     }
                 }
-                if ((distance_d > 20) && (distance_d < 50) && (distance_d != -1) && !m50_d && (m20_d
+                if ((distance_d > bandInner) && (distance_d < bandMiddle) && (distance_d != -1) && !m50_d && (m20_d
                         || m20_a)) {
                     m50_d = true;
                     Log.d(TAG, "Case 5: true");
@@ -501,11 +529,13 @@ public class NavigationServiceProvider implements TextToSpeech.OnInitListener {
                 mNavProvider.updateUi(EVENT_TYPE_UPDATE_DISTANCE);                 // Update distance notification
 
                 // Check if distance from 2nd-to-last stop is less than threshold.
-                if (directDistance < DISTANCE_THRESHOLD) {
+                if (directDistance < mGetReadyDistance) {
                     if (proximityEvent(EVENT_TYPE_GET_READY, ALERT_STATE_NONE)) {
                         mNavProvider.updateUi(EVENT_TYPE_GET_READY);
                         Log.d(TAG, "-----Get ready!");
-                        ObaAnalytics.reportUiEvent(mFirebaseAnalytics, Application.get().getPlausibleInstance(), PlausibleAnalytics.REPORT_DESTINATION_REMINDER_EVENT_URL, Application.get().getString(R.string.analytics_label_destination_reminder), Application.get().getString(R.string.analytics_label_destination_reminder_variant_get_ready));
+                        String getReadyState = Application.get().getString(R.string.analytics_label_destination_reminder_variant_get_ready)
+                                + "_threshold_" + mGetReadyDistance;
+                        ObaAnalytics.reportUiEvent(mFirebaseAnalytics, Application.get().getPlausibleInstance(), PlausibleAnalytics.REPORT_DESTINATION_REMINDER_EVENT_URL, Application.get().getString(R.string.analytics_label_destination_reminder), getReadyState);
                         return EVENT_TYPE_GET_READY; //Get ready alert played
                     }
                 }
@@ -515,7 +545,9 @@ public class NavigationServiceProvider implements TextToSpeech.OnInitListener {
                     if (proximityEvent(EVENT_TYPE_PULL_CORD, ALERT_STATE_SHOWN_TO_RIDER)) {
                         mNavProvider.updateUi(EVENT_TYPE_PULL_CORD);
                         Log.d(TAG, "-----Get off the bus!");
-                        ObaAnalytics.reportUiEvent(mFirebaseAnalytics, Application.get().getPlausibleInstance(), PlausibleAnalytics.REPORT_DESTINATION_REMINDER_EVENT_URL, Application.get().getString(R.string.analytics_label_destination_reminder), Application.get().getString(R.string.analytics_label_destination_reminder_variant_exit_at_next_stop));
+                        String pullCordState = Application.get().getString(R.string.analytics_label_destination_reminder_variant_exit_at_next_stop)
+                                + "_threshold_" + mPullCordDistance + "_scale_" + String.format(Locale.US, "%.1f", mStopDetectorScale);
+                        ObaAnalytics.reportUiEvent(mFirebaseAnalytics, Application.get().getPlausibleInstance(), PlausibleAnalytics.REPORT_DESTINATION_REMINDER_EVENT_URL, Application.get().getString(R.string.analytics_label_destination_reminder), pullCordState);
                         return EVENT_TYPE_PULL_CORD; // Get off bus alert played
                     }
                 }

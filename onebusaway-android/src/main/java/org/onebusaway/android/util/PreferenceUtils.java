@@ -198,6 +198,19 @@ public class PreferenceUtils {
         return Application.getPrefs().getInt(key, defaultValue);
     }
 
+    /**
+     * Safely parses an integer from a string-type SharedPreferences value.
+     * Returns the default value if the preference doesn't exist or can't be parsed.
+     */
+    public static int getIntFromString(String key, int defaultValue) {
+        String val = Application.getPrefs().getString(key, String.valueOf(defaultValue));
+        try {
+            return Integer.parseInt(val);
+        } catch (NumberFormatException e) {
+            return defaultValue;
+        }
+    }
+
     public static boolean getBoolean(String key, boolean defaultValue) {
         return Application.getPrefs().getBoolean(key, defaultValue);
     }

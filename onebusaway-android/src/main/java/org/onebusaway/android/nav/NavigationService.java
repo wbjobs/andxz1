@@ -85,8 +85,6 @@ public class NavigationService extends Service implements LocationHelper.Listene
 
     public static boolean mFirstFeedback = true;
 
-    private static final int RECORDING_THRESHOLD = NavigationServiceProvider.DISTANCE_THRESHOLD + 100;
-
     private LocationHelper mLocationHelper = null;
     private Location mLastLocation = null;
 
@@ -208,7 +206,7 @@ public class NavigationService extends Service implements LocationHelper.Listene
             mNavProvider.locationUpdated(location);
         }
 
-        if (mNavProvider.mSectoCurDistance <= RECORDING_THRESHOLD) {
+        if (mNavProvider.mSectoCurDistance <= computeRecordingThreshold()) {
             writeToLog(location);
         }
         mLastLocation = location;
@@ -242,6 +240,17 @@ public class NavigationService extends Service implements LocationHelper.Listene
                         Log.w(TAG, "signInAnonymously:failure", task.getException());
                     }
                 });
+    }
+
+    /**
+     * Computes the distance threshold at which GPS recording should start.
+     * This ensures recording begins before any alert could fire.
+     * Formula: max(getReadyDistance, pullCordDistance * 2) + 100
+     */
+    private int computeRecordingThreshold() {
+        int getReadyDist = mNavProvider.getGetReadyDistance();
+        int pullCordDist = mNavProvider.getPullCordDistance();
+        return Math.max(getReadyDist, (int) (pullCordDist * 2.0f)) + 100;
     }
 
     /**

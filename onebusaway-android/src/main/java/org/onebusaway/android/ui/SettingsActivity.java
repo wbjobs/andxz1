@@ -55,6 +55,7 @@ import org.onebusaway.android.app.Application;
 import org.onebusaway.android.io.ObaAnalytics;
 import org.onebusaway.android.io.PlausibleAnalytics;
 import org.onebusaway.android.io.elements.ObaRegion;
+import org.onebusaway.android.nav.NavigationServiceProvider;
 import org.onebusaway.android.provider.ObaContract;
 import org.onebusaway.android.region.ObaRegionsTask;
 import org.onebusaway.android.travelbehavior.io.coroutines.FirebaseDataPusher;
@@ -642,6 +643,8 @@ public class SettingsActivity extends AppCompatActivity
         private Preference mCustomOtpApiUrlPref;
         private Preference mPushFirebaseData;
         private Preference mResetDonationTimestamps;
+        private Preference mGetReadyDistance;
+        private Preference mPullCordDistance;
 private FirebaseAnalytics mFirebaseAnalytics;
 
         @Override
@@ -674,6 +677,18 @@ private FirebaseAnalytics mFirebaseAnalytics;
                 mResetDonationTimestamps.setOnPreferenceClickListener(this);
             }
 
+            mGetReadyDistance = findPreference(getString(R.string.preference_key_get_ready_distance));
+            if (mGetReadyDistance != null) {
+                mGetReadyDistance.setOnPreferenceChangeListener(this);
+                updateDistanceSummary(mGetReadyDistance, getString(R.string.preferences_get_ready_distance_default));
+            }
+
+            mPullCordDistance = findPreference(getString(R.string.preference_key_pull_cord_distance));
+            if (mPullCordDistance != null) {
+                mPullCordDistance.setOnPreferenceChangeListener(this);
+                updateDistanceSummary(mPullCordDistance, getString(R.string.preferences_pull_cord_distance_default));
+            }
+
 if (BuildConfig.USE_FIXED_REGION) {
                 Preference experimentalRegion = findPreference(
                         getString(R.string.preference_key_experimental_regions));
@@ -692,6 +707,8 @@ if (BuildConfig.USE_FIXED_REGION) {
             super.onResume();
             Application.getPrefs().registerOnSharedPreferenceChangeListener(this);
             updateApiUrlSummaries();
+            updateDistanceSummary(mGetReadyDistance, getString(R.string.preferences_get_ready_distance_default));
+            updateDistanceSummary(mPullCordDistance, getString(R.string.preferences_pull_cord_distance_default));
         }
 
         @Override
@@ -742,6 +759,18 @@ if (BuildConfig.USE_FIXED_REGION) {
                 }
                 SettingsActivity activity = (SettingsActivity) requireActivity();
                 activity.setOtpCustomAPIUrlChanged(true);
+            } else if (preference.getKey() != null
+                    && preference.getKey().equals(getString(R.string.preference_key_get_ready_distance))
+                    && newValue instanceof String) {
+                return validateDistancePreference((String) newValue,
+                        NavigationServiceProvider.MIN_GET_READY_DISTANCE,
+                        NavigationServiceProvider.MAX_GET_READY_DISTANCE);
+            } else if (preference.getKey() != null
+                    && preference.getKey().equals(getString(R.string.preference_key_pull_cord_distance))
+                    && newValue instanceof String) {
+                return validateDistancePreference((String) newValue,
+                        NavigationServiceProvider.MIN_PULL_CORD_DISTANCE,
+                        NavigationServiceProvider.MAX_PULL_CORD_DISTANCE);
             }
             return true;
         }
@@ -776,6 +805,35 @@ if (BuildConfig.USE_FIXED_REGION) {
             } else if (key.equals(getString(R.string.preference_key_oba_api_url))
                     || key.equals(getString(R.string.preference_key_otp_api_url))) {
                 updateApiUrlSummaries();
+            } else if (key.equals(getString(R.string.preference_key_get_ready_distance))) {
+                updateDistanceSummary(mGetReadyDistance, getString(R.string.preferences_get_ready_distance_default));
+            } else if (key.equals(getString(R.string.preference_key_pull_cord_distance))) {
+                updateDistanceSummary(mPullCordDistance, getString(R.string.preferences_pull_cord_distance_default));
+            }
+        }
+
+        private boolean validateDistancePreference(String value, int min, int max) {
+            try {
+                int distance = Integer.parseInt(value);
+                if (distance < min || distance > max) {
+                    Toast.makeText(requireContext(),
+                            getString(R.string.preferences_threshold_validation_error, min, max),
+                            Toast.LENGTH_SHORT).show();
+                    return false;
+                }
+                return true;
+            } catch (NumberFormatException e) {
+                Toast.makeText(requireContext(),
+                        getString(R.string.preferences_threshold_validation_error, min, max),
+                        Toast.LENGTH_SHORT).show();
+                return false;
+            }
+        }
+
+        private void updateDistanceSummary(Preference pref, String defaultValue) {
+            if (pref != null) {
+                String val = Application.getPrefs().getString(pref.getKey(), defaultValue);
+                pref.setSummary(val + "m");
             }
         }
 

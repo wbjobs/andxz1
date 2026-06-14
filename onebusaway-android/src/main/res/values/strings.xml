@@ -341,6 +341,15 @@
     <!-- Note: %1$s is replaced with app_name for white-label support -->
     <string name="preferences_user_share_destination_logs_summary">Anonymous real-time location information from your device will be shared with %1$s to improve the destination reminder feature.</string>
 
+    <!-- Destination reminder threshold settings -->
+    <string name="preferences_get_ready_distance_title">\"Get Ready\" alert distance</string>
+    <string name="preferences_get_ready_distance_summary">Distance from 2nd-to-last stop (in meters) when the \"Get Ready\" alert fires. Default: 200m, range: 50–500m.</string>
+    <string name="preferences_get_ready_distance_default">200</string>
+    <string name="preferences_pull_cord_distance_title">\"Pull the Cord\" alert distance</string>
+    <string name="preferences_pull_cord_distance_summary">Reference distance (in meters) for scaling the \"Pull the Cord\" detection bands. Default: 50m, range: 10–150m.</string>
+    <string name="preferences_pull_cord_distance_default">50</string>
+    <string name="preferences_threshold_validation_error">Please enter a number between %1$d and %2$d</string>
+
     <!-- Destination reminder change location accuracy -->
     <string name="main_changelocationmode_title">High accuracy location not enabled</string>
     <string name="main_changelocationmode">Your current device "Location method" setting may fail to
