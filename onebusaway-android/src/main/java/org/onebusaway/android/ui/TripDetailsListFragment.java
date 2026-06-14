@@ -49,6 +49,7 @@ import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -86,6 +87,7 @@ import org.onebusaway.android.io.elements.OccupancyState;
 import org.onebusaway.android.io.elements.Status;
 import org.onebusaway.android.io.request.ObaTripDetailsResponse;
 import org.onebusaway.android.nav.NavigationService;
+import org.onebusaway.android.provider.ObaContract;
 import org.onebusaway.android.extrapolation.ExtrapolationResult;
 import org.onebusaway.android.extrapolation.math.prob.ProbDistribution;
 import org.onebusaway.android.extrapolation.data.TripState;
@@ -697,9 +699,37 @@ public class TripDetailsListFragment extends ListFragment {
         @Override
         public boolean onItemLongClick(AdapterView<?> parent, View view, int position, long id) {
             if (position > 1) {
+                // Build custom dialog view with favorite trip checkbox
+                View dialogView = LayoutInflater.from(getActivity())
+                        .inflate(R.layout.dialog_destination_reminder_confirm, null);
+                final CheckBox favoriteCheckbox = dialogView.findViewById(R.id.favorite_trip_checkbox);
+                final EditText favoriteNameEdit = dialogView.findViewById(R.id.favorite_trip_name_edit);
+
+                // Pre-fill name with route short name + headsign
+                ObaTripSchedule.StopTime timeDest = mTripInfo.getSchedule().getStopTimes()[position];
+                String defaultName = "";
+                if (mTripInfo.getRefs() != null) {
+                    ObaRoute route = mTripInfo.getRefs().getRoute(mRouteId);
+                    if (route != null && !TextUtils.isEmpty(route.getShortName())) {
+                        defaultName = route.getShortName();
+                    }
+                }
+                if (!TextUtils.isEmpty(defaultName) && mTripInfo.getRefs() != null) {
+                    ObaTrip trip = mTripInfo.getRefs().getTrip(mTripInfo.getId());
+                    if (trip != null && !TextUtils.isEmpty(trip.getHeadsign())) {
+                        defaultName += " \u2192 " + trip.getHeadsign();
+                    }
+                }
+                favoriteNameEdit.setText(defaultName);
+
+                favoriteCheckbox.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                    favoriteNameEdit.setVisibility(isChecked ? View.VISIBLE : View.GONE);
+                });
+
                 // Build AlertDialog
                 MaterialAlertDialogBuilder bldr = new MaterialAlertDialogBuilder(getActivity());
-                bldr.setMessage(R.string.destination_reminder_dialog_msg).setTitle(R.string.destination_reminder_dialog_title);
+                bldr.setView(dialogView);
+                bldr.setTitle(R.string.destination_reminder_dialog_title);
 
                 // Confirmation button
                 bldr.setPositiveButton(R.string.destination_reminder_confirm, new DialogInterface.OnClickListener() {
@@ -725,6 +755,11 @@ public class TripDetailsListFragment extends ListFragment {
                         }
 
                         ObaAnalytics.reportUiEvent(mFirebaseAnalytics, Application.get().getPlausibleInstance(), PlausibleAnalytics.REPORT_DESTINATION_REMINDER_EVENT_URL, getString(R.string.analytics_label_destination_reminder), getString(R.string.analytics_label_destination_reminder_variant_started));
+
+                        // Save as favorite trip if checkbox is checked
+                        if (favoriteCheckbox.isChecked()) {
+                            saveFavoriteTrip(position, favoriteNameEdit.getText().toString());
+                        }
 
                         // Request the user to grant the POST_NOTIFICATIONS permission.
                         ActivityCompat.requestPermissions(getActivity(),
@@ -787,6 +822,85 @@ public class TripDetailsListFragment extends ListFragment {
             // Save Intent so that we can call up startNavigationService() from onActivityResult() later
             getActivity().setIntent(serviceIntent);
             return serviceIntent;
+        }
+
+        /**
+         * Save the current trip as a favorite for quick restart later.
+         *
+         * @param destPosition Position of the destination stop in the schedule
+         * @param name User-provided name for the favorite trip
+         */
+        private void saveFavoriteTrip(int destPosition, String name) {
+            if (mTripInfo == null || mTripInfo.getSchedule() == null) {
+                return;
+            }
+
+            ObaTripSchedule.StopTime[] stopTimes = mTripInfo.getSchedule().getStopTimes();
+            if (destPosition >= stopTimes.length || destPosition < 1) {
+                return;
+            }
+
+            ObaTripSchedule.StopTime timeDest = stopTimes[destPosition];
+            ObaTripSchedule.StopTime timeBefore = stopTimes[destPosition - 1];
+
+            String destStopId = timeDest.getStopId();
+            String beforeStopId = timeBefore.getStopId();
+
+            // Use mStopId (boarding stop) as origin, or fallback to first stop
+            String originStopId = !TextUtils.isEmpty(mStopId) ? mStopId : stopTimes[0].getStopId();
+
+            // Compute departure minutes from the origin stop's scheduled time
+            int departureMinutes = 0;
+            for (ObaTripSchedule.StopTime st : stopTimes) {
+                if (originStopId.equals(st.getStopId()) && st.getDepartureTime() > 0) {
+                    Calendar cal = Calendar.getInstance();
+                    cal.setTimeInMillis(st.getDepartureTime());
+                    departureMinutes = cal.get(Calendar.HOUR_OF_DAY) * 60
+                            + cal.get(Calendar.MINUTE);
+                    break;
+                }
+            }
+
+            // Get direction and headsign from trip info
+            int directionId = 0;
+            String headsign = "";
+            if (mTripInfo.getRefs() != null) {
+                ObaTrip trip = mTripInfo.getRefs().getTrip(mTripInfo.getId());
+                if (trip != null) {
+                    directionId = trip.getDirectionId();
+                    headsign = trip.getHeadsign() != null ? trip.getHeadsign() : "";
+                }
+            }
+
+            // Get region ID
+            int regionId = -1;
+            if (Application.get().getCurrentRegion() != null) {
+                regionId = (int) Application.get().getCurrentRegion().getId();
+            }
+
+            // Use default name if empty
+            if (TextUtils.isEmpty(name)) {
+                name = headsign;
+            }
+
+            ObaContract.FavoriteTrips.insert(
+                    getContext(),
+                    name,
+                    mRouteId,
+                    directionId,
+                    originStopId,
+                    destStopId,
+                    beforeStopId,
+                    headsign,
+                    departureMinutes,
+                    regionId,
+                    System.currentTimeMillis(),
+                    mTripId
+            );
+
+            Toast.makeText(Application.get(),
+                    "Favorite trip saved: " + name,
+                    Toast.LENGTH_SHORT).show();
         }
 
         /**

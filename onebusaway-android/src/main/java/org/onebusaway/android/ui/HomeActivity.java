@@ -126,6 +126,7 @@ import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 
 import static org.onebusaway.android.ui.NavigationDrawerFragment.NAVDRAWER_ITEM_ACTIVITY_FEED;
+import static org.onebusaway.android.ui.NavigationDrawerFragment.NAVDRAWER_ITEM_FAVORITE_TRIPS;
 import static org.onebusaway.android.ui.NavigationDrawerFragment.NAVDRAWER_ITEM_HELP;
 import static org.onebusaway.android.ui.NavigationDrawerFragment.NAVDRAWER_ITEM_MY_REMINDERS;
 import static org.onebusaway.android.ui.NavigationDrawerFragment.NAVDRAWER_ITEM_NEARBY;
@@ -242,6 +243,8 @@ public class HomeActivity extends AppCompatActivity
     ObaMapFragment mMapFragment;
 
     MyRemindersFragment mMyRemindersFragment;
+
+    FavoriteTripsFragment mFavoriteTripsFragment;
 
     /**
      * Control which menu options are shown per fragment menu groups
@@ -604,6 +607,12 @@ public class HomeActivity extends AppCompatActivity
                             null);
                 }
                 break;
+            case NAVDRAWER_ITEM_FAVORITE_TRIPS:
+                if (mCurrentNavDrawerPosition != NAVDRAWER_ITEM_FAVORITE_TRIPS) {
+                    showFavoriteTripsFragment();
+                    mCurrentNavDrawerPosition = item;
+                }
+                break;
             case NAVDRAWER_ITEM_PLAN_TRIP:
                 Intent planTrip = new Intent(HomeActivity.this, TripPlanActivity.class);
                 startActivity(planTrip);
@@ -674,6 +683,7 @@ public class HomeActivity extends AppCompatActivity
         hideStarredRoutesFragment();
         hideStarredStopsFragment();
         hideReminderFragment();
+        hideFavoriteTripsFragment();
         mShowStarredStopsMenu = false;
         /**
          * Show fragment (we use show instead of replace to keep the map state)
@@ -732,6 +742,7 @@ public class HomeActivity extends AppCompatActivity
         hideMapFragment();
         hideReminderFragment();
         hideStarredRoutesFragment();
+        hideFavoriteTripsFragment();
         hideSlidingPanel();
         mShowArrivalsMenu = false;
         showZoomControls(false);
@@ -768,6 +779,7 @@ public class HomeActivity extends AppCompatActivity
         hideReminderFragment();
         hideSlidingPanel();
         hideStarredStopsFragment();
+        hideFavoriteTripsFragment();
         mShowArrivalsMenu = false;
         showZoomControls(false);
 
@@ -803,6 +815,7 @@ public class HomeActivity extends AppCompatActivity
         hideStarredStopsFragment();
         hideMapFragment();
         hideSlidingPanel();
+        hideFavoriteTripsFragment();
         mShowArrivalsMenu = false;
         mShowStarredStopsMenu = false;
         showZoomControls(false);
@@ -858,6 +871,42 @@ public class HomeActivity extends AppCompatActivity
                 .findFragmentByTag(MyRemindersFragment.TAG);
         if (mMyRemindersFragment != null && !mMyRemindersFragment.isHidden()) {
             fm.beginTransaction().hide(mMyRemindersFragment).commit();
+        }
+    }
+
+    private void showFavoriteTripsFragment() {
+        FragmentManager fm = getSupportFragmentManager();
+        hideFloatingActionButtons();
+        hideMapProgressBar();
+        hideStarredRoutesFragment();
+        hideStarredStopsFragment();
+        hideMapFragment();
+        hideSlidingPanel();
+        hideReminderFragment();
+        mShowArrivalsMenu = false;
+        mShowStarredStopsMenu = false;
+        showZoomControls(false);
+
+        if (mFavoriteTripsFragment == null) {
+            mFavoriteTripsFragment = (FavoriteTripsFragment) fm
+                    .findFragmentByTag(FavoriteTripsFragment.TAG);
+            if (mFavoriteTripsFragment == null) {
+                Log.d(TAG, "Creating new FavoriteTripsFragment");
+                mFavoriteTripsFragment = new FavoriteTripsFragment();
+                fm.beginTransaction().add(R.id.main_fragment_container, mFavoriteTripsFragment,
+                        FavoriteTripsFragment.TAG).commit();
+            }
+        }
+        fm.beginTransaction().show(mFavoriteTripsFragment).commit();
+        setTitle(getResources().getString(R.string.navdrawer_item_favorite_trips));
+    }
+
+    private void hideFavoriteTripsFragment() {
+        FragmentManager fm = getSupportFragmentManager();
+        mFavoriteTripsFragment = (FavoriteTripsFragment) fm
+                .findFragmentByTag(FavoriteTripsFragment.TAG);
+        if (mFavoriteTripsFragment != null && !mFavoriteTripsFragment.isHidden()) {
+            fm.beginTransaction().hide(mFavoriteTripsFragment).commit();
         }
     }
 

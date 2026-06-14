@@ -84,10 +84,10 @@ https://docs.google.com/drawings/d/13Ea1KVC0sK6_fCJ6Bk0kyoapi-8UY61hvQmld3gJjwU/
 
 ***(Potential) Idea Wish list***
 
-- Favorite Trips: Allow person to bookmark a favorite trip. This 
+- ~~Favorite Trips: Allow person to bookmark a favorite trip. This
 would involve storing a combo of the starting stop, destination stop &
 the trip Id. However, since Trip IDs are not persistent and are subject
-to expiration, a way to uniquely identify trips is needed.
+to expiration, a way to uniquely identify trips is needed.~~ **(Implemented: trips are matched by routeId + headsign + departure time with graceful degradation when tripId expires.)**
 
 - Multi-Legged Trips: Maybe something for OTP, but have multi-bus
 trips. NavigationServiceProvider already supports it by passing in an array of segments.

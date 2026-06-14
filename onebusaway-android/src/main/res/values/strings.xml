@@ -1340,4 +1340,28 @@
     <string name="arrival_options_first_description">Options for first arrival</string>
     <string name="arrival_options_second_description">Options for second arrival</string>
     <string name="map_option_layers">Maps Layers Button</string>
+
+    <!-- Favorite Trips -->
+    <string name="navdrawer_item_favorite_trips">Favorite trips</string>
+    <string name="favorite_trip_save_checkbox">Save as favorite trip</string>
+    <string name="favorite_trip_save_name_hint">Trip name</string>
+    <string name="favorite_trip_resolving">Finding current trip\u2026</string>
+    <string name="favorite_trip_exact_match">Starting trip</string>
+    <string name="favorite_trip_time_shifted">Schedule changed (was %1$s, now %2$s). Continue?</string>
+    <string name="favorite_trip_approximate">Route info may have changed. Continue?</string>
+    <string name="favorite_trip_no_match">No matching trip found right now.</string>
+    <string name="favorite_trip_network_error">Network error. Please try again later.</string>
+    <string name="favorite_trip_view_route">View route</string>
+    <string name="favorite_trip_delete">Delete favorite</string>
+    <string name="favorite_trip_active_nav_warning">End current trip and start a new one?</string>
+    <string name="favorite_trip_region_mismatch">This trip is from a different region.</string>
+    <string name="favorite_trip_rename">Rename</string>
+    <string name="favorite_trip_empty">No favorite trips yet.\nLong-press a stop in Trip Details to save one.</string>
+    <string name="favorite_trip_start">Start trip</string>
+    <string name="favorite_trip_continue">Continue</string>
+    <string name="favorite_trip_cancel">Cancel</string>
+    <string name="favorite_trip_rename_title">Rename favorite trip</string>
+    <string name="favorite_trip_show_origin">Show origin stop</string>
+    <string name="favorite_trip_show_destination">Show destination stop</string>
+    <string name="favorite_trip_context_menu_title">Favorite trip options</string>
 </resources>

@@ -1976,4 +1976,166 @@ public final class ObaContract {
             return null;
         }
     }
+
+    protected interface FavoriteTripsColumns {
+
+        /**
+         * User-visible editable name for this favorite trip.
+         * <P>Type: TEXT NOT NULL</P>
+         */
+        public static final String NAME = "name";
+
+        /**
+         * Route ID (stable across GTFS updates).
+         * <P>Type: TEXT NOT NULL</P>
+         */
+        public static final String ROUTE_ID = "route_id";
+
+        /**
+         * Direction ID (0 or 1).
+         * <P>Type: INTEGER</P>
+         */
+        public static final String DIRECTION_ID = "direction_id";
+
+        /**
+         * Stop ID where the user boards.
+         * <P>Type: TEXT NOT NULL</P>
+         */
+        public static final String ORIGIN_STOP_ID = "origin_stop_id";
+
+        /**
+         * Stop ID where the user exits.
+         * <P>Type: TEXT NOT NULL</P>
+         */
+        public static final String DESTINATION_STOP_ID = "destination_stop_id";
+
+        /**
+         * Stop ID of the stop before the destination (needed for PathLink).
+         * <P>Type: TEXT NOT NULL</P>
+         */
+        public static final String BEFORE_DESTINATION_STOP_ID = "before_destination_stop_id";
+
+        /**
+         * Headsign text (used for matching when tripId expires).
+         * <P>Type: TEXT</P>
+         */
+        public static final String HEADSIGN = "headsign";
+
+        /**
+         * Approximate departure time in minutes-from-midnight.
+         * <P>Type: INTEGER</P>
+         */
+        public static final String DEPARTURE_MINUTES = "departure_minutes";
+
+        /**
+         * Region ID (for cross-region staleness detection).
+         * <P>Type: INTEGER</P>
+         */
+        public static final String REGION_ID = "region_id";
+
+        /**
+         * Creation timestamp.
+         * <P>Type: INTEGER</P>
+         */
+        public static final String CREATED_AT = "created_at";
+
+        /**
+         * Last known valid trip ID (stale cache for fast-path resolution).
+         * <P>Type: TEXT</P>
+         */
+        public static final String LAST_KNOWN_TRIP_ID = "last_known_trip_id";
+    }
+
+    public static class FavoriteTrips implements BaseColumns, FavoriteTripsColumns {
+
+        // Cannot be instantiated
+        private FavoriteTrips() {
+        }
+
+        /** The URI path portion for this table */
+        public static final String PATH = "favorite_trips";
+
+        /** The content:// style URI for this table */
+        public static final Uri CONTENT_URI = Uri.withAppendedPath(
+                AUTHORITY_URI, PATH);
+
+        public static final String CONTENT_DIR_TYPE
+                = "vnd.android.dir/" + BuildConfig.DATABASE_AUTHORITY + ".favoritetrips";
+
+        public static final String CONTENT_TYPE
+                = "vnd.android.cursor.item/" + BuildConfig.DATABASE_AUTHORITY + ".favoritetrip";
+
+        /**
+         * Insert a new favorite trip record.
+         *
+         * @return URI of the inserted row
+         */
+        public static Uri insert(Context context, String name, String routeId,
+                int directionId, String originStopId, String destinationStopId,
+                String beforeDestinationStopId, String headsign, int departureMinutes,
+                int regionId, long createdAt, String lastKnownTripId) {
+            ContentResolver cr = context.getContentResolver();
+            ContentValues values = new ContentValues();
+            values.put(NAME, name);
+            values.put(ROUTE_ID, routeId);
+            values.put(DIRECTION_ID, directionId);
+            values.put(ORIGIN_STOP_ID, originStopId);
+            values.put(DESTINATION_STOP_ID, destinationStopId);
+            values.put(BEFORE_DESTINATION_STOP_ID, beforeDestinationStopId);
+            values.put(HEADSIGN, headsign);
+            values.put(DEPARTURE_MINUTES, departureMinutes);
+            values.put(REGION_ID, regionId);
+            values.put(CREATED_AT, createdAt);
+            values.put(LAST_KNOWN_TRIP_ID, lastKnownTripId);
+            return cr.insert(CONTENT_URI, values);
+        }
+
+        /**
+         * Delete a favorite trip by row ID.
+         */
+        public static int delete(Context context, long id) {
+            ContentResolver cr = context.getContentResolver();
+            Uri uri = ContentUris.withAppendedId(CONTENT_URI, id);
+            return cr.delete(uri, null, null);
+        }
+
+        /**
+         * Rename a favorite trip.
+         */
+        public static int rename(Context context, long id, String newName) {
+            ContentResolver cr = context.getContentResolver();
+            Uri uri = ContentUris.withAppendedId(CONTENT_URI, id);
+            ContentValues values = new ContentValues();
+            values.put(NAME, newName);
+            return cr.update(uri, values, null, null);
+        }
+
+        /**
+         * Update the last known trip ID for a favorite (after successful resolution).
+         */
+        public static int updateLastKnownTripId(Context context, long id, String tripId) {
+            ContentResolver cr = context.getContentResolver();
+            Uri uri = ContentUris.withAppendedId(CONTENT_URI, id);
+            ContentValues values = new ContentValues();
+            values.put(LAST_KNOWN_TRIP_ID, tripId);
+            return cr.update(uri, values, null, null);
+        }
+
+        /**
+         * Query a single favorite trip by row ID.
+         */
+        public static Cursor getById(Context context, long id) {
+            ContentResolver cr = context.getContentResolver();
+            Uri uri = ContentUris.withAppendedId(CONTENT_URI, id);
+            return cr.query(uri, null, null, null, null);
+        }
+
+        /**
+         * Query all favorite trips.
+         */
+        public static Cursor getAll(Context context) {
+            ContentResolver cr = context.getContentResolver();
+            return cr.query(CONTENT_URI, null, null, null, CREATED_AT + " DESC");
+        }
+    }
 }

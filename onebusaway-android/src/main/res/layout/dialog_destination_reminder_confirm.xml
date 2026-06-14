@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Custom dialog layout for destination reminder confirmation with
+  optional favorite trip saving.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingLeft="24dp"
+    android:paddingRight="24dp"
+    android:paddingTop="16dp"
+    android:paddingBottom="8dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/destination_reminder_dialog_msg"
+        android:textAppearance="?android:attr/textAppearanceMedium"
+        android:paddingBottom="16dp" />
+
+    <CheckBox
+        android:id="@+id/favorite_trip_checkbox"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/favorite_trip_save_checkbox"
+        android:paddingBottom="8dp" />
+
+    <EditText
+        android:id="@+id/favorite_trip_name_edit"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="@string/favorite_trip_save_name_hint"
+        android:inputType="text"
+        android:maxLines="1"
+        android:visibility="gone" />
+
+</LinearLayout>
