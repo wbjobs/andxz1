@@ -57,9 +57,12 @@ import org.onebusaway.android.io.PlausibleAnalytics;
 import org.onebusaway.android.io.elements.ObaRegion;
 import org.onebusaway.android.provider.ObaContract;
 import org.onebusaway.android.region.ObaRegionsTask;
+import org.onebusaway.android.travelbehavior.TravelBehaviorManager;
 import org.onebusaway.android.travelbehavior.io.coroutines.FirebaseDataPusher;
+import org.onebusaway.android.travelbehavior.utils.TravelBehaviorUtils;
 import org.onebusaway.android.util.BackupUtils;
 import org.onebusaway.android.util.BuildFlavorUtils;
+import org.onebusaway.android.util.PreferenceUtils;
 import org.onebusaway.android.util.ShowcaseViewUtils;
 import org.onebusaway.android.util.UIUtils;
 
@@ -268,6 +271,7 @@ public class SettingsActivity extends AppCompatActivity
         private Preference mSaveBackup;
         private Preference mRestoreBackup;
         private Preference mRingtonePref;
+        private CheckBoxPreference mTravelBehaviorPref;
         private ListPreference mPreferredUnits;
         private ListPreference mPreferredTempUnits;
         private ListPreference mThemePref;
@@ -308,6 +312,12 @@ public class SettingsActivity extends AppCompatActivity
 
             mAboutPref = findPreference(getString(R.string.preferences_key_about));
             mAboutPref.setOnPreferenceClickListener(this);
+
+            mTravelBehaviorPref = findPreference(
+                    getString(R.string.preferences_key_travel_behavior));
+            if (mTravelBehaviorPref != null) {
+                mTravelBehaviorPref.setOnPreferenceChangeListener(this);
+            }
 
             mMapMode = findPreference(getString(R.string.preference_key_map_mode));
             mMapMode.setOnPreferenceChangeListener(this);
@@ -360,6 +370,19 @@ public class SettingsActivity extends AppCompatActivity
                     aboutCategory.removePreference(mPoweredByObaPref);
                 } else {
                     aboutCategory.removePreference(mDonatePref);
+                }
+            }
+
+            if (mTravelBehaviorPref != null) {
+                if (!TravelBehaviorUtils.isTravelBehaviorActiveInRegion()
+                        || (!TravelBehaviorUtils.allowEnrollMoreParticipantsInStudy()
+                        && !TravelBehaviorUtils.isUserParticipatingInStudy())) {
+                    if (aboutCategory != null) {
+                        aboutCategory.removePreference(mTravelBehaviorPref);
+                    }
+                } else {
+                    mTravelBehaviorPref.setChecked(
+                            TravelBehaviorUtils.isUserParticipatingInStudy());
                 }
             }
 
@@ -513,8 +536,36 @@ public class SettingsActivity extends AppCompatActivity
                 requireActivity().recreate();
             } else if (preference.equals(mAnalyticsPref) && newValue instanceof Boolean) {
                 ObaAnalytics.setSendAnonymousData(mFirebaseAnalytics, (Boolean) newValue);
+            } else if (preference.equals(mTravelBehaviorPref) && newValue instanceof Boolean) {
+                if ((Boolean) newValue) {
+                    new TravelBehaviorManager(requireActivity(),
+                            requireActivity().getApplicationContext())
+                            .registerTravelBehaviorParticipant(true);
+                } else {
+                    showOptOutDialog();
+                    return false;
+                }
             }
             return true;
+        }
+
+        private void showOptOutDialog() {
+            new AlertDialog.Builder(requireActivity())
+                    .setTitle(R.string.travel_behavior_dialog_opt_out_title)
+                    .setMessage(R.string.travel_behavior_dialog_opt_out_message)
+                    .setCancelable(false)
+                    .setPositiveButton(R.string.ok, (dialog, which) -> {
+                        new TravelBehaviorManager(requireActivity(),
+                                requireActivity().getApplicationContext()).stopCollectingData();
+                        TravelBehaviorManager.optOutUser();
+                        TravelBehaviorManager.optOutUserOnServer();
+                        mTravelBehaviorPref.setChecked(false);
+                        PreferenceUtils.saveBoolean(
+                                getString(R.string.preferences_key_travel_behavior), false);
+                    })
+                    .setNegativeButton(R.string.cancel, (dialog, which) -> {
+                    })
+                    .create().show();
         }
 
         @Override
