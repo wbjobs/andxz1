@@ -46,4 +46,39 @@ object AlertsRepository {
             alertDao.insertAlert(alert)
         }
     }
+
+    /**
+     * Returns the stored alerts for the given region's inbox, newest first.
+     *
+     * @param context The context to access the database.
+     * @param regionId The region whose alerts should be returned.
+     * @return The list of alerts for the region (empty if none).
+     */
+    @JvmStatic
+    fun getAlertsForRegion(context: Context, regionId: Int): List<AlertEntity> {
+        val db = DatabaseProvider.getDatabase(context)
+        val alertDao = db.alertsDao()
+
+        return runBlocking {
+            withContext(Dispatchers.IO) {
+                alertDao.getAlertsForRegion(regionId)
+            }
+        }
+    }
+
+    /**
+     * Marks the alert with the given id as read.
+     *
+     * @param context The context to access the database.
+     * @param alertId The id of the alert to mark as read.
+     */
+    @JvmStatic
+    fun markAlertRead(context: Context, alertId: String) {
+        val db = DatabaseProvider.getDatabase(context)
+        val alertDao = db.alertsDao()
+
+        CoroutineScope(Dispatchers.IO).launch {
+            alertDao.markAlertRead(alertId)
+        }
+    }
 }

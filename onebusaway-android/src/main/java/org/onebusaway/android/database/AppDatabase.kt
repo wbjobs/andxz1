@@ -22,7 +22,7 @@ import org.onebusaway.android.ui.survey.entity.Survey
 // Beginning from version 2 we should support auto migration
 @Database(
     entities = [Study::class, Survey::class, RegionEntity::class, StopEntity::class, AlertEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {

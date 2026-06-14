@@ -914,6 +914,9 @@ public class HomeActivity extends AppCompatActivity
             Intent myIntent = new Intent(this, MyRecentStopsAndRoutesActivity.class);
             startActivity(myIntent);
             return true;
+        } else if (id == R.id.region_alerts_inbox) {
+            startActivity(new Intent(this, RegionAlertsActivity.class));
+            return true;
         }
         return super.onOptionsItemSelected(item);
     }

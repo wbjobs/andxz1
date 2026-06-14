@@ -148,13 +148,31 @@ public class GtfsAlertsHelper {
     }
 
     /**
-     * Marks the alert as read by inserting it into the database.
+     * Persists a surfaced alert so it can be reviewed later in the inbox, and so it is not
+     * shown as a popup again (the presence of the row in the database is what deduplicates
+     * popups).
      *
-     * @param context The context to access the database.
-     * @param entity The `GtfsRealtime.FeedEntity` object representing the alert.
+     * The title, description and url are resolved with {@link #getAlertTitle},
+     * {@link #getAlertDescription} and {@link #getAlertUrl}, so the stored text follows the
+     * same current-language-then-English fallback the popup uses. The alert is stored as
+     * unread; it is marked read when the user opens it in the inbox.
+     *
+     * @param context  The context to access the database.
+     * @param entity   The `GtfsRealtime.FeedEntity` object representing the alert.
+     * @param regionId The id of the region the alert was fetched for.
      */
-    public static void markAlertAsRead(Context context, GtfsRealtime.FeedEntity entity) {
-        AlertsRepository.insertAlert(context, new AlertEntity(entity.getId()));
+    public static void saveAlert(Context context, GtfsRealtime.FeedEntity entity, int regionId) {
+        GtfsRealtime.Alert alert = entity.getAlert();
+        long startTime = alert.getActivePeriod(0).getStart() * 1000L;
+        AlertEntity alertEntity = new AlertEntity(
+                entity.getId(),
+                getAlertTitle(alert),
+                getAlertDescription(alert),
+                getAlertUrl(alert),
+                regionId,
+                startTime,
+                false);
+        AlertsRepository.insertAlert(context, alertEntity);
     }
 
     public static String getCurrentAppLanguageCode() {

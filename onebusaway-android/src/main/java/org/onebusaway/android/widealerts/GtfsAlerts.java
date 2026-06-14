@@ -47,7 +47,7 @@ public class GtfsAlerts {
             try {
                 URL url = new URL(pathUrl);
                 GtfsRealtime.FeedMessage feed = GtfsRealtime.FeedMessage.parseFrom(url.openStream());
-                processAlerts(feed.getEntityList(), callback);
+                processAlerts(feed.getEntityList(), regionId, callback);
                 fetchedRegions.add(regionId);
             } catch (Exception e) {
                 Log.e(TAG, "Error fetching GTFS alert data for region: " + regionId, e);
@@ -60,9 +60,10 @@ public class GtfsAlerts {
      * Processes the list of GTFS alerts and triggers the callback for one valid alert.
      *
      * @param alerts   The list of GTFS alert entities.
+     * @param regionId The id of the region the alerts were fetched for.
      * @param callback The callback to handle each alert.
      */
-    public void processAlerts(List<GtfsRealtime.FeedEntity> alerts, GtfsAlertCallBack callback) {
+    public void processAlerts(List<GtfsRealtime.FeedEntity> alerts, String regionId, GtfsAlertCallBack callback) {
         for (GtfsRealtime.FeedEntity entity : alerts) {
             if (!GtfsAlertsHelper.isValidEntity(mContext, entity)) {
                 continue;
@@ -74,7 +75,7 @@ public class GtfsAlerts {
             String url = GtfsAlertsHelper.getAlertUrl(alert);
 
             Log.d(TAG, "Alert: " + id + " - " + title + " - " + description + " - " + url);
-            GtfsAlertsHelper.markAlertAsRead(Application.get().getApplicationContext(), entity);
+            GtfsAlertsHelper.saveAlert(Application.get().getApplicationContext(), entity, Integer.parseInt(regionId));
             callback.onAlert(title, description, url);
             // Only trigger the callback for one alert.
             break;

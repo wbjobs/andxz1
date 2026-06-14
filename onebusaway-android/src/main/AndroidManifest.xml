@@ -258,6 +258,17 @@
                 android:value="org.onebusaway.android.ui.HomeActivity"/>
         </activity>
         <activity
+            android:name="org.onebusaway.android.ui.RegionAlertsActivity"
+            android:label="@string/region_alerts_title"
+            android:parentActivityName="org.onebusaway.android.ui.HomeActivity"
+            android:exported="false"
+            android:configChanges="orientation|keyboardHidden|screenSize">
+            <!-- Parent activity meta-data to support 4.0 and lower -->
+            <meta-data
+                android:name="android.support.PARENT_ACTIVITY"
+                android:value="org.onebusaway.android.ui.HomeActivity"/>
+        </activity>
+        <activity
             android:name="org.onebusaway.android.ui.NightLightActivity"
             android:label="@string/stop_info_option_night_light"
             android:parentActivityName="org.onebusaway.android.ui.HomeActivity"

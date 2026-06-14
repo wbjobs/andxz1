@@ -25,5 +25,7 @@
               app:actionViewClass="androidx.appcompat.widget.SearchView"/>
         <item android:id="@+id/recent_stops_routes"
               android:title="@string/my_recent_menu_title"/>
+        <item android:id="@+id/region_alerts_inbox"
+              android:title="@string/region_alerts_menu_title"/>
     </group>
 </menu>
