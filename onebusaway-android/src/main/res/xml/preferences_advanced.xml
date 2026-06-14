@@ -19,6 +19,10 @@
     <PreferenceCategory
         android:key="@string/preferences_category_advanced"
         android:title="@string/preferences_category_advanced">
+        <Preference
+            android:key="@string/preference_key_server_profiles_list"
+            android:title="@string/preferences_server_profiles_title"
+            android:summary="@string/preferences_server_profiles_summary" />
         <org.onebusaway.android.region.ExperimentalRegionsPreference
             android:key="@string/preference_key_experimental_regions"
             android:summary="@string/preferences_experimental_regions_summary"

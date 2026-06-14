@@ -700,6 +700,28 @@
     <string name="preferences_oba_api_servername_summary">Determines the server used in %1$s API calls</string>
     <string name="preferences_oba_api_servername_hint">example.onebusaway.org</string>
     <string name="preferences_otp_api_servername_hint">example.opentripplanner.org/otp</string>
+
+    <!-- Server Profiles -->
+    <string name="preferences_server_profiles_title">Server profiles</string>
+    <string name="preferences_server_profiles_summary">Save and switch between server configurations</string>
+    <string name="server_profiles_dialog_title">Server Profiles</string>
+    <string name="server_profiles_save_current">Save current</string>
+    <string name="server_profiles_import_region">Import from region</string>
+    <string name="server_profiles_empty">No saved profiles</string>
+    <string name="server_profiles_enter_name">Enter profile name</string>
+    <string name="server_profiles_activate_confirm">Switch to %1$s?</string>
+    <string name="server_profiles_delete_confirm">Delete profile %1$s?</string>
+    <string name="server_profiles_saved">Profile saved</string>
+    <string name="server_profiles_activated">Switched to %1$s</string>
+    <string name="server_profiles_deleted">Profile deleted</string>
+    <string name="server_profiles_import_no_region">No region selected to import from</string>
+    <string name="server_profiles_imported">Imported from %1$s</string>
+    <string name="server_profiles_name_exists">A profile with this name already exists</string>
+    <string name="server_profiles_save_blank_urls">No custom URLs set to save</string>
+    <string name="server_profiles_active_indicator"> (active)</string>
+    <string name="server_profiles_action_activate">Activate</string>
+    <string name="server_profiles_action_delete">Delete</string>
+
     <string name="preferences_save_title">Save to storage</string>
     <string name="preferences_save_summary">Saves your starred and recent stops and routes</string>
     <string name="preferences_restore_title">Restore from storage</string>

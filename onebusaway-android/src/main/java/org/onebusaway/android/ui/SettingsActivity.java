@@ -60,6 +60,7 @@ import org.onebusaway.android.region.ObaRegionsTask;
 import org.onebusaway.android.travelbehavior.io.coroutines.FirebaseDataPusher;
 import org.onebusaway.android.util.BackupUtils;
 import org.onebusaway.android.util.BuildFlavorUtils;
+import org.onebusaway.android.util.ServerProfileManager;
 import org.onebusaway.android.util.ShowcaseViewUtils;
 import org.onebusaway.android.util.UIUtils;
 
@@ -81,6 +82,7 @@ public class SettingsActivity extends AppCompatActivity
 
     boolean mAutoSelectInitialValue;
     boolean mOtpCustomAPIUrlChanged = false;
+    boolean mProfileChanged = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -147,7 +149,7 @@ public class SettingsActivity extends AppCompatActivity
             Log.d(TAG,
                     "User re-enabled auto-select regions pref, auto-selecting via Home Activity...");
             NavHelp.goHome(this, false);
-        } else if (mOtpCustomAPIUrlChanged) {
+        } else if (mOtpCustomAPIUrlChanged || mProfileChanged) {
             NavHelp.goHome(this, false);
         }
 
@@ -188,6 +190,10 @@ public class SettingsActivity extends AppCompatActivity
 
     void setOtpCustomAPIUrlChanged(boolean changed) {
         mOtpCustomAPIUrlChanged = changed;
+    }
+
+    void setProfileChanged(boolean changed) {
+        mProfileChanged = changed;
     }
 
     private void showCheckRegionDialog() {
@@ -636,8 +642,10 @@ public class SettingsActivity extends AppCompatActivity
     public static class AdvancedSettingsFragment extends PreferenceFragmentCompat
             implements Preference.OnPreferenceClickListener,
             Preference.OnPreferenceChangeListener,
-            SharedPreferences.OnSharedPreferenceChangeListener {
+            SharedPreferences.OnSharedPreferenceChangeListener,
+            ServerProfilesDialog.OnProfileChangedListener {
 
+        private Preference mServerProfilesPref;
         private Preference mCustomApiUrlPref;
         private Preference mCustomOtpApiUrlPref;
         private Preference mPushFirebaseData;
@@ -648,6 +656,12 @@ private FirebaseAnalytics mFirebaseAnalytics;
         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
             setPreferencesFromResource(R.xml.preferences_advanced, rootKey);
             mFirebaseAnalytics = FirebaseAnalytics.getInstance(requireContext());
+
+            mServerProfilesPref = findPreference(
+                    getString(R.string.preference_key_server_profiles_list));
+            if (mServerProfilesPref != null) {
+                mServerProfilesPref.setOnPreferenceClickListener(this);
+            }
 
             mCustomApiUrlPref = findPreference(getString(R.string.preference_key_oba_api_url));
             if (mCustomApiUrlPref != null) {
@@ -682,6 +696,10 @@ if (BuildConfig.USE_FIXED_REGION) {
                 if (advancedCategory != null && experimentalRegion != null) {
                     advancedCategory.removePreference(experimentalRegion);
                 }
+                // Hide server profiles for fixed region flavors
+                if (advancedCategory != null && mServerProfilesPref != null) {
+                    advancedCategory.removePreference(mServerProfilesPref);
+                }
             }
 
             setIconSpaceReservedRecursive(getPreferenceScreen(), false);
@@ -692,6 +710,7 @@ if (BuildConfig.USE_FIXED_REGION) {
             super.onResume();
             Application.getPrefs().registerOnSharedPreferenceChangeListener(this);
             updateApiUrlSummaries();
+            updateServerProfilesSummary();
         }
 
         @Override
@@ -702,7 +721,11 @@ if (BuildConfig.USE_FIXED_REGION) {
 
         @Override
         public boolean onPreferenceClick(@NonNull Preference pref) {
-            if (pref.equals(mPushFirebaseData)) {
+            if (pref.equals(mServerProfilesPref)) {
+                ServerProfilesDialog dialog = new ServerProfilesDialog();
+                dialog.setOnProfileChangedListener(this);
+                dialog.show(getParentFragmentManager(), "ServerProfilesDialog");
+            } else if (pref.equals(mPushFirebaseData)) {
                 FirebaseDataPusher pusher = new FirebaseDataPusher();
                 pusher.push(requireContext());
             } else if (pref.equals(mResetDonationTimestamps)) {
@@ -725,6 +748,7 @@ if (BuildConfig.USE_FIXED_REGION) {
                         return false;
                     }
                     Application.get().setCurrentRegion(null);
+                    ServerProfileManager.clearActiveProfile(requireContext());
                     Log.d(TAG, "User entered new API URL, set region to null.");
                 } else {
                     Log.d(TAG, "User entered blank API URL, re-initializing regions...");
@@ -740,6 +764,7 @@ if (BuildConfig.USE_FIXED_REGION) {
                         return false;
                     }
                 }
+                ServerProfileManager.clearActiveProfile(requireContext());
                 SettingsActivity activity = (SettingsActivity) requireActivity();
                 activity.setOtpCustomAPIUrlChanged(true);
             }
@@ -801,6 +826,28 @@ if (BuildConfig.USE_FIXED_REGION) {
                 }
             }
             Application.get().setUseOldOtpApiUrlVersion(false);
+        }
+
+        private void updateServerProfilesSummary() {
+            if (mServerProfilesPref == null) return;
+            String activeName = ServerProfileManager.getActiveProfileName(requireContext());
+            int count = ServerProfileManager.getProfiles(requireContext()).size();
+            if (activeName != null) {
+                mServerProfilesPref.setSummary(activeName);
+            } else if (count > 0) {
+                mServerProfilesPref.setSummary(count + " saved");
+            } else {
+                mServerProfilesPref.setSummary(
+                        getString(R.string.preferences_server_profiles_summary));
+            }
+        }
+
+        @Override
+        public void onProfileActivated() {
+            SettingsActivity activity = (SettingsActivity) requireActivity();
+            activity.setProfileChanged(true);
+            updateApiUrlSummaries();
+            updateServerProfilesSummary();
         }
     }
 }

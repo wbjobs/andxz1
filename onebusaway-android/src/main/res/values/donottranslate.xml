@@ -270,6 +270,8 @@
 
     <string name="not_request_battery_optimizations_key">request_battery_optimizations_key</string>
     <string name="preference_key_reset_donation_timestamps">preference_key_reset_donation_timestamps</string>
+    <string name="preference_key_server_profiles_list">server_profiles_list</string>
+    <string name="preference_key_active_server_profile">active_server_profile</string>
 
     <!-- Firebase Messaging User Token -->
     <string name="firebase_messaging_token">firebase_messaging_token</string>
