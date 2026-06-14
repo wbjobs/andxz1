@@ -367,6 +367,10 @@ public class ArrivalsListFragment extends ListFragment implements LoaderManager.
         if (mHeader != null) {
             mHeader.onPause();
         }
+        // Auto-save any in-progress survey as a recoverable draft before the fragment is backgrounded.
+        if (surveyManager != null) {
+            surveyManager.persistDraftIfNeeded();
+        }
         super.onPause();
     }
 

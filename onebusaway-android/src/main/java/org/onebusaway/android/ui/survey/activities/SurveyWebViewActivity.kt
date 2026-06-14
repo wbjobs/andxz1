@@ -16,6 +16,7 @@ import org.onebusaway.android.R
 import org.onebusaway.android.app.Application
 import org.onebusaway.android.database.recentStops.RecentStopsManager
 import org.onebusaway.android.ui.survey.SurveyPreferences
+import org.onebusaway.android.ui.survey.utils.SurveyDbHelper
 import org.onebusaway.android.ui.survey.utils.SurveyUtils
 
 /**
@@ -27,6 +28,9 @@ class SurveyWebViewActivity : AppCompatActivity() {
     private lateinit var toolbar: androidx.appcompat.widget.Toolbar
     private var mStopID: String? = null
     private var mRouteIDList: ArrayList<String>? = null
+    private var mSurveyID: Int = -1
+    // Guards against marking the survey completed more than once (onProgressChanged can fire 100 repeatedly).
+    private var surveyCompletionRecorded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,6 +51,7 @@ class SurveyWebViewActivity : AppCompatActivity() {
         val url = intent.getStringExtra("url") as String
         val embeddedValuesList = intent.getStringArrayListExtra("embedded_data") as? ArrayList<String> ?: arrayListOf()
         mStopID = intent.getStringExtra("stop_id")
+        mSurveyID = intent.getIntExtra("survey_id", -1)
         mRouteIDList  = intent.getStringArrayListExtra("route_ids") as? ArrayList<String> ?: arrayListOf()
         Log.d("Routes",mRouteIDList.toString())
         val newURl = getEmbeddedLink(url, embeddedValuesList)
@@ -61,6 +66,12 @@ class SurveyWebViewActivity : AppCompatActivity() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 if (newProgress == 100) {
                     progressBar.visibility = View.GONE
+                    // Reaching a fully loaded external page is the "completed" boundary. If the user backs out
+                    // before this, the survey stays in-progress and is re-offered.
+                    if (!surveyCompletionRecorded && mSurveyID != -1) {
+                        surveyCompletionRecorded = true
+                        SurveyDbHelper.markSurveyCompletedById(this@SurveyWebViewActivity, mSurveyID)
+                    }
                 } else {
                     progressBar.visibility = View.VISIBLE
                     progressBar.progress = newProgress

@@ -31,6 +31,8 @@ import org.onebusaway.android.ui.survey.utils.SurveyUtils;
 import org.onebusaway.android.ui.survey.utils.SurveyViewUtils;
 import org.onebusaway.android.ui.survey.activities.SurveyWebViewActivity;
 import org.onebusaway.android.ui.survey.adapter.SurveyAdapter;
+import org.onebusaway.android.ui.survey.entity.Survey;
+import org.onebusaway.android.ui.survey.model.SurveyDraft;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -64,6 +66,8 @@ public class SurveyManager extends SurveyViewUtils implements SurveyActionsListe
     private String externalSurveyUrl = null;
     // true if we have a question as an external survey
     private Integer externalSurveyResult = 0;
+    // true while the inline hero question/external-survey view is currently displayed (used for auto-save)
+    private boolean heroDisplayed = false;
 
     public SurveyManager(Context context, View surveyView, Boolean isVisibleOnStops, SurveyListener surveyListener) {
         super(surveyView, context, surveyListener);
@@ -174,6 +178,7 @@ public class SurveyManager extends SurveyViewUtils implements SurveyActionsListe
             surveyView.setVisibility(View.VISIBLE);
         }
         updateSurveyUI();
+        heroDisplayed = true;
     }
 
     /**
@@ -292,8 +297,12 @@ public class SurveyManager extends SurveyViewUtils implements SurveyActionsListe
     private void openExternalSurvey(String url) {
         ArrayList<String> embeddedDataList = getEmbeddedDataList();
         Intent intent = createOpenExternalSurveyIntent(url, embeddedDataList);
+        // Persist a draft (hero answer + external-launch state) before leaving. The survey is marked
+        // completed by the web view once the external page loads, not when it is merely launched.
+        saveExternalSurveyDraft();
         context.startActivity(intent);
-        handleCompleteSurvey();
+        // Remove the in-app survey view while the external survey is open, but keep it recoverable.
+        handleRemoveSurvey();
     }
 
     /**
@@ -316,6 +325,8 @@ public class SurveyManager extends SurveyViewUtils implements SurveyActionsListe
     private Intent createOpenExternalSurveyIntent(String url, ArrayList<String> embeddedDataList) {
         Intent intent = new Intent(context, SurveyWebViewActivity.class);
         intent.putExtra("url", url);
+        // Pass the survey id so the web view can mark this survey completed once the page loads.
+        intent.putExtra("survey_id", curSurveyID != null ? curSurveyID : -1);
         // If visible on stops, pass the current stop ID and route ID if available
         if (isVisibleOnStops && currentStop != null) {
 
@@ -363,6 +374,8 @@ public class SurveyManager extends SurveyViewUtils implements SurveyActionsListe
     }
 
     private void showAllSurveyQuestions() {
+        // The inline hero is replaced by the bottom sheet; auto-save now reads the remaining-question models.
+        heroDisplayed = false;
         surveyBottomSheet = SurveyViewUtils.createSurveyBottomSheetDialog(context);
         initSurveyQuestionsBottomSheet(context);
         SurveyViewUtils.setupBottomSheetBehavior(surveyBottomSheet);
@@ -412,6 +425,8 @@ public class SurveyManager extends SurveyViewUtils implements SurveyActionsListe
 
         if (curSurveyIndex == -1) return;
         curSurveyID = getCurrentSurvey().getId();
+        // Restore a saved draft (with priority) if one exists; otherwise show the survey fresh.
+        if (restoreDraftIfPresent()) return;
         addSurveyView();
     }
 
@@ -427,23 +442,28 @@ public class SurveyManager extends SurveyViewUtils implements SurveyActionsListe
         // Switch back to the main thread to update UI elements
         ContextCompat.getMainExecutor(context).execute(() -> {
             hideProgress();
-            // User answered the hero question and completed the survey
+            // Remaining-questions submission: this completes the survey (clear draft) and closes the sheet.
             if (updateSurveyPath != null) {
+                handleCompleteSurvey();
                 surveyBottomSheet.hide();
                 Toast.makeText(context, R.string.submitted_successfully, Toast.LENGTH_LONG).show();
                 return;
             }
-            // Mark survey as completed
-            handleCompleteSurvey();
-            // Check if the external survey needs to be opened after responding to a hero question
+            // Hero question was just submitted.
+            // If an external survey follows the hero, open it (completion is recorded once it loads).
             if (externalSurveyResult == SurveyUtils.EXTERNAL_SURVEY_WITH_HERO_QUESTION) {
                 handleExternalSurvey();
                 return;
             }
-            // Don't show survey question bottom sheet if we don't have another questions
-            if (haveOnlyHeroQuestion()) return;
-            // Set the URL Update path for submitting the remaining questions
+            // Only a hero question: the survey is now complete.
+            if (haveOnlyHeroQuestion()) {
+                handleCompleteSurvey();
+                return;
+            }
+            // Hero submitted with remaining questions: persist a "remaining" draft so the bottom sheet can be
+            // restored later (without re-asking the hero), then display it.
             updateSurveyPath = response.getSurveyResponse().getId();
+            saveRemainingQuestionsDraft();
             // Display the bottom sheet containing survey questions
             showAllSurveyQuestions();
             // Init survey question list
@@ -482,6 +502,131 @@ public class SurveyManager extends SurveyViewUtils implements SurveyActionsListe
         handleRemoveSurvey();
     }
 
+    /**
+     * Restores a saved in-progress draft for the current survey, if one exists.
+     * For a "remaining" draft the bottom sheet is opened directly (the hero is not re-asked); for a
+     * "hero" draft the inline view is rendered pre-filled.
+     *
+     * @return true when a draft was restored, false when the survey should be shown fresh.
+     */
+    private boolean restoreDraftIfPresent() {
+        Survey draftRow = SurveyDbHelper.getSurveyDraft(context, curSurveyID);
+        if (draftRow == null
+                || draftRow.getState() != SurveyDbHelper.SURVEY_IN_PROGRESS
+                || draftRow.getDraft_state() == null) {
+            return false;
+        }
+
+        SurveyDraft draft = SurveyUtils.restoreDraftIntoQuestions(draftRow.getDraft_state(), getCurrentSurvey().getQuestions());
+        if (draft == null) {
+            return false;
+        }
+
+        updateSurveyPath = draft.getUpdatePath();
+        externalSurveyResult = draft.getExternalPending();
+
+        if ("remaining".equals(draft.getPhase())) {
+            // Hero already submitted server-side; restore only the remaining-questions bottom sheet.
+            showAllSurveyQuestions();
+            initSurveyAdapter(context, bottomSheetSurveyRecyclerView);
+            return true;
+        }
+
+        // Hero phase: render the inline view (pre-filled from the restored answers).
+        addSurveyView();
+        return true;
+    }
+
+    /**
+     * Persists a "remaining" draft after the hero is submitted, capturing the server update path so the
+     * bottom sheet can be restored later without re-asking the hero.
+     */
+    private void saveRemainingQuestionsDraft() {
+        String draftJson = SurveyUtils.buildDraftJson("remaining", updateSurveyPath, externalSurveyResult, getCurrentSurvey().getQuestions());
+        if (draftJson != null) {
+            SurveyDbHelper.saveSurveyDraft(context, getCurrentSurvey(), draftJson);
+        }
+    }
+
+    /**
+     * Persists a draft when launching an external survey: the hero answer (if any) plus the external-launch
+     * state, so the survey can be re-offered if the user returns before the external page loads.
+     */
+    private void saveExternalSurveyDraft() {
+        StudyResponse.Surveys survey = getCurrentSurvey();
+        if (externalSurveyResult == SurveyUtils.EXTERNAL_SURVEY_WITH_HERO_QUESTION) {
+            captureHeroAnswer(survey.getQuestions().get(0));
+        }
+        String draftJson = SurveyUtils.buildDraftJson("hero", null, externalSurveyResult, survey.getQuestions());
+        if (draftJson != null) {
+            SurveyDbHelper.saveSurveyDraft(context, survey, draftJson);
+        }
+    }
+
+    /**
+     * Saves the current in-progress survey as a recoverable draft if one is displayed and not yet terminal.
+     * Called from the host's onPause (auto-save) and when the user chooses "Remind me later".
+     */
+    public void persistDraftIfNeeded() {
+        if (mStudyResponse == null || curSurveyIndex == -1 || !SurveyUtils.checkValidResponse(mStudyResponse)) {
+            return;
+        }
+        StudyResponse.Surveys survey = getCurrentSurvey();
+
+        // Remaining-questions phase: the bottom sheet is showing; the adapter already wrote answers to the models.
+        if (surveyBottomSheet != null && surveyBottomSheet.isShowing()) {
+            String draftJson = SurveyUtils.buildDraftJson("remaining", updateSurveyPath, externalSurveyResult, survey.getQuestions());
+            if (draftJson != null) {
+                SurveyDbHelper.saveSurveyDraft(context, survey, draftJson);
+            }
+            return;
+        }
+
+        // Inline hero phase: capture the current answer from the view and save only when it is non-empty.
+        if (heroDisplayed) {
+            StudyResponse.Surveys.Questions hero = survey.getQuestions().get(0);
+            if (!captureHeroAnswer(hero)) {
+                return;
+            }
+            String draftJson = SurveyUtils.buildDraftJson("hero", updateSurveyPath, externalSurveyResult, survey.getQuestions());
+            if (draftJson != null) {
+                SurveyDbHelper.saveSurveyDraft(context, survey, draftJson);
+            }
+        }
+    }
+
+    /**
+     * Reads the current answer for the inline hero question from the survey view into its model.
+     *
+     * @param hero The hero question model to populate.
+     * @return true if a non-empty answer was captured, false otherwise.
+     */
+    private boolean captureHeroAnswer(StudyResponse.Surveys.Questions hero) {
+        String type = hero.getContent().getType();
+        switch (type) {
+            case SurveyUtils.RADIO_BUTTON_QUESTION: {
+                String answer = SurveyUtils.getSelectedRadioButtonAnswer(surveyView);
+                if (answer == null || answer.isEmpty()) return false;
+                hero.setQuestionAnswer(answer);
+                return true;
+            }
+            case SurveyUtils.TEXT_QUESTION: {
+                String answer = SurveyUtils.getTextInputAnswer(surveyView);
+                if (answer == null || answer.isEmpty()) return false;
+                hero.setQuestionAnswer(answer);
+                return true;
+            }
+            case SurveyUtils.CHECK_BOX_QUESTION: {
+                List<String> answer = SurveyUtils.getSelectedCheckBoxAnswer(surveyView);
+                if (answer == null || answer.isEmpty()) return false;
+                hero.setMultipleAnswer(answer);
+                return true;
+            }
+            default:
+                return false;
+        }
+    }
+
     public void onSubmitSurveyFail() {
         hideProgress();
         Log.d("SubmitSurveyFail", curSurveyID + "");
@@ -503,6 +648,7 @@ public class SurveyManager extends SurveyViewUtils implements SurveyActionsListe
      * Removes the survey view from the arrivals list header if it is visible on stops.
      */
     private void handleRemoveSurvey() {
+        heroDisplayed = false;
         if (arrivalsList != null && isVisibleOnStops) {
             arrivalsList.removeHeaderView(surveyView);
         }
@@ -530,7 +676,9 @@ public class SurveyManager extends SurveyViewUtils implements SurveyActionsListe
      */
     @Override
     public void onRemindMeLater() {
-        SurveyUtils.remindUserLater(context);
+        // Persist any in-progress answer as a draft so the survey reappears (prioritized) on the next eligible
+        // cycle, instead of applying a global multi-day suppression.
+        persistDraftIfNeeded();
         handleRemoveSurvey();
     }
 

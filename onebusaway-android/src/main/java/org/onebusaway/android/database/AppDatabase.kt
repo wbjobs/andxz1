@@ -1,5 +1,6 @@
 package org.onebusaway.android.database
 
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import org.onebusaway.android.database.recentStops.dao.RegionDao
@@ -19,11 +20,13 @@ import org.onebusaway.android.ui.survey.entity.Survey
  * The `@Database` annotation sets up Room with version 1 of the schema.
  */
 
-// Beginning from version 2 we should support auto migration
+// Beginning from version 2 we support auto migration.
+// Version 3 adds the nullable `draft_state` column to `surveys` (recoverable survey drafts).
 @Database(
     entities = [Study::class, Survey::class, RegionEntity::class, StopEntity::class, AlertEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
+    autoMigrations = [AutoMigration(from = 2, to = 3)],
 )
 abstract class AppDatabase : RoomDatabase() {
     // Studies

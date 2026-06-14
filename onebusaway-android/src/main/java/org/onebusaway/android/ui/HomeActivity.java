@@ -522,6 +522,10 @@ public class HomeActivity extends AppCompatActivity
     @Override
     protected void onPause() {
         ShowcaseViewUtils.hideShowcaseView();
+        // Auto-save any in-progress survey as a recoverable draft before the activity is backgrounded.
+        if (surveyManager != null) {
+            surveyManager.persistDraftIfNeeded();
+        }
         super.onPause();
     }
 

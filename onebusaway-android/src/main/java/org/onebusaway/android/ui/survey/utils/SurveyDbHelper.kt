@@ -25,6 +25,9 @@ class SurveyDbHelper {
         const val SURVEY_COMPLETED = 1
         const val SURVEY_SKIPPED = 2
 
+        // Survey has a restorable, in-progress draft (re-show and restore on the next eligible cycle).
+        const val SURVEY_IN_PROGRESS = 3
+
         /**
          * Marks a survey as completed or skipped and updates the database.
          *
@@ -39,7 +42,8 @@ class SurveyDbHelper {
             val newStudy = Study(
                 curSurvey.study.id, curSurvey.study.name, curSurvey.study.description, true
             )
-            val newSurvey = Survey(curSurvey.id, curSurvey.study.id, curSurvey.name, state)
+            // Terminal states (completed/skipped) clear any saved draft via draft_state = null.
+            val newSurvey = Survey(curSurvey.id, curSurvey.study.id, curSurvey.name, state, null)
 
             coroutineScope.launch {
                 try {
@@ -53,21 +57,88 @@ class SurveyDbHelper {
         }
 
         /**
-         * Checks if a survey has been completed based on its ID.
+         * Saves (or replaces) a survey draft, marking it as [SURVEY_IN_PROGRESS] so it is re-shown and
+         * restored on the next eligible cycle.
+         *
+         * @param context
+         * @param curSurvey The current survey whose draft is being saved.
+         * @param draftJson JSON payload describing the restorable state (phase, answers, external state).
+         */
+        @JvmStatic
+        fun saveSurveyDraft(context: Context, curSurvey: StudyResponse.Surveys, draftJson: String) {
+            val surveyRepo = SurveyRepository(context)
+
+            val newStudy = Study(
+                curSurvey.study.id, curSurvey.study.name, curSurvey.study.description, true
+            )
+            val newSurvey = Survey(
+                curSurvey.id, curSurvey.study.id, curSurvey.name, SURVEY_IN_PROGRESS, draftJson
+            )
+
+            coroutineScope.launch {
+                try {
+                    surveyRepo.addOrUpdateStudy(newStudy)
+                    surveyRepo.addSurvey(newSurvey)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+        }
+
+        /**
+         * Marks an existing survey row as completed and clears its draft. Used by the external-survey
+         * web view once the page has loaded (the "reached the external survey" boundary).
+         *
+         * @param context
+         * @param surveyId The ID of the survey to mark completed.
+         */
+        @JvmStatic
+        fun markSurveyCompletedById(context: Context, surveyId: Int) {
+            val surveyRepo = SurveyRepository(context)
+            coroutineScope.launch {
+                try {
+                    surveyRepo.markCompletedById(surveyId)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+        }
+
+        /**
+         * Returns the persisted state for a survey.
          *
          * @param context
          * @param surveyId The ID of the survey to check.
-         * @return True if the survey is completed, false otherwise.
+         * @return One of [SURVEY_COMPLETED], [SURVEY_SKIPPED], [SURVEY_IN_PROGRESS], or 0 when unseen.
          */
         @JvmStatic
-        fun isSurveyCompleted(context: Context, surveyId: Int): Boolean {
+        fun getSurveyState(context: Context, surveyId: Int): Int {
             val surveyRepo = SurveyRepository(context)
             return runBlocking {
                 try {
-                    surveyRepo.checkSurveyCompleted(surveyId)
+                    surveyRepo.getSurveyState(surveyId) ?: 0
                 } catch (e: Exception) {
                     e.printStackTrace()
-                    false
+                    0
+                }
+            }
+        }
+
+        /**
+         * Returns the persisted survey row (including its draft payload) for the given ID, or null.
+         *
+         * @param context
+         * @param surveyId The ID of the survey to load.
+         */
+        @JvmStatic
+        fun getSurveyDraft(context: Context, surveyId: Int): Survey? {
+            val surveyRepo = SurveyRepository(context)
+            return runBlocking {
+                try {
+                    surveyRepo.getSurvey(surveyId)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    null
                 }
             }
         }

@@ -30,4 +30,10 @@ interface SurveysDao {
     @Query("SELECT COUNT(*) > 0 FROM surveys WHERE survey_id = :surveyId")
     suspend fun isSurveyIdExists(surveyId: Int): Boolean
 
+    @Query("SELECT state FROM surveys WHERE survey_id = :surveyId")
+    suspend fun getSurveyState(surveyId: Int): Int?
+
+    @Query("UPDATE surveys SET state = :state, draft_state = NULL WHERE survey_id = :surveyId")
+    suspend fun setSurveyStateClearDraft(surveyId: Int, state: Int)
+
 }

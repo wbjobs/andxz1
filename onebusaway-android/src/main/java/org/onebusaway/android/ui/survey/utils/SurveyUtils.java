@@ -18,6 +18,7 @@ import org.onebusaway.android.donations.DonationsManager;
 import org.onebusaway.android.io.elements.ObaStop;
 import org.onebusaway.android.io.request.survey.model.StudyResponse;
 import org.onebusaway.android.ui.survey.SurveyPreferences;
+import org.onebusaway.android.ui.survey.model.SurveyDraft;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -147,21 +148,30 @@ public class SurveyUtils {
                 if (!Boolean.TRUE.equals(showQuestionOnMaps)) continue;
             }
 
-            boolean isSurveyCompleted = SurveyDbHelper.isSurveyCompleted(context, survey.getId());
+            int surveyState = SurveyDbHelper.getSurveyState(context, survey.getId());
+
+            // Drafts win: a survey with a restorable in-progress draft is shown (and restored) first.
+            if (surveyState == SurveyDbHelper.SURVEY_IN_PROGRESS) {
+                return index;
+            }
+
+            // Completed or skipped surveys are suppressed.
+            boolean isSurveyDone = surveyState == SurveyDbHelper.SURVEY_COMPLETED
+                    || surveyState == SurveyDbHelper.SURVEY_SKIPPED;
 
             if (Boolean.TRUE.equals(alwaysVisible)) {
                 if (Boolean.TRUE.equals(allowMultipleResponses)) {
                     // Always visible and multiple responses allowed, show always unless a one-time survey exists
                     alwaysVisibleIndex = index;
                 } else {
-                    // Always visible but single response only, show if not completed
-                    if (!isSurveyCompleted) {
+                    // Always visible but single response only, show if not completed/skipped
+                    if (!isSurveyDone) {
                         return index;
                     }
                 }
             } else {
-                // Normal behavior: Show if not completed
-                if (!isSurveyCompleted) {
+                // Normal behavior: Show if not completed/skipped
+                if (!isSurveyDone) {
                     oneTimeSurveyIndex = index;
                 }
             }
@@ -360,6 +370,143 @@ public class SurveyUtils {
         }
     }
 
+
+    /**
+     * Builds the JSON payload persisted for a survey draft.
+     * Captures the per-question answers currently held by the in-memory question models, plus the
+     * restore phase, the server update path (for the remaining-questions resubmission), and the
+     * external-survey pending state.
+     *
+     * @param phase           "hero" (restore inline view) or "remaining" (restore bottom sheet only).
+     * @param updatePath      The server response id used to resubmit remaining answers, or null.
+     * @param externalPending The {@code EXTERNAL_SURVEY_*} value, or 0 when there is no external survey.
+     * @param questions       The survey question models to read answers from.
+     * @return The serialized draft JSON, or null if it could not be built.
+     */
+    public static String buildDraftJson(String phase, String updatePath, int externalPending, List<StudyResponse.Surveys.Questions> questions) {
+        try {
+            JSONArray answers = new JSONArray();
+            if (questions != null) {
+                for (StudyResponse.Surveys.Questions question : questions) {
+                    String type = question.getContent().getType();
+                    // Label and external-survey questions carry no answer to restore.
+                    if (LABEL.equals(type) || EXTERNAL_SURVEY.equals(type)) {
+                        continue;
+                    }
+
+                    JSONObject answerObject = new JSONObject();
+                    boolean hasAnswer = false;
+
+                    if (CHECK_BOX_QUESTION.equals(type)) {
+                        List<String> multipleAnswer = question.getMultipleAnswer();
+                        if (multipleAnswer != null && !multipleAnswer.isEmpty()) {
+                            JSONArray multipleAnswerArray = new JSONArray();
+                            for (String option : multipleAnswer) {
+                                multipleAnswerArray.put(option);
+                            }
+                            answerObject.put("multiple_answer", multipleAnswerArray);
+                            hasAnswer = true;
+                        }
+                    } else {
+                        String answer = question.getQuestionAnswer();
+                        if (answer != null && !answer.isEmpty()) {
+                            answerObject.put("answer", answer);
+                            hasAnswer = true;
+                        }
+                    }
+
+                    if (!hasAnswer) {
+                        continue;
+                    }
+
+                    answerObject.put("question_id", question.getId());
+                    answerObject.put("type", type);
+                    answers.put(answerObject);
+                }
+            }
+
+            JSONObject root = new JSONObject();
+            root.put("phase", phase);
+            if (updatePath != null) {
+                root.put("update_path", updatePath);
+            }
+            root.put("external_pending", externalPending);
+            root.put("answers", answers);
+            return root.toString();
+        } catch (JSONException e) {
+            Log.e("SurveyDraft", "Failed to build draft JSON: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Restores a saved draft JSON into the provided question models (matching by question id) and
+     * returns the restore metadata (phase, update path, external state).
+     *
+     * @param json      The persisted draft JSON.
+     * @param questions The current question models to populate with the saved answers.
+     * @return The parsed {@link SurveyDraft}, or null if the JSON could not be parsed.
+     */
+    public static SurveyDraft restoreDraftIntoQuestions(String json, List<StudyResponse.Surveys.Questions> questions) {
+        if (json == null) {
+            return null;
+        }
+        try {
+            JSONObject root = new JSONObject(json);
+            String phase = root.optString("phase", "hero");
+            String updatePath = root.has("update_path") ? root.optString("update_path") : null;
+            int externalPending = root.optInt("external_pending", DEFAULT_SURVEY);
+
+            JSONArray answers = root.optJSONArray("answers");
+            if (answers != null && questions != null) {
+                for (int i = 0; i < answers.length(); i++) {
+                    JSONObject answerObject = answers.optJSONObject(i);
+                    if (answerObject == null) {
+                        continue;
+                    }
+                    int questionId = answerObject.optInt("question_id", -1);
+                    StudyResponse.Surveys.Questions question = findQuestionById(questions, questionId);
+                    if (question == null) {
+                        continue;
+                    }
+                    if (answerObject.has("multiple_answer")) {
+                        JSONArray multipleAnswerArray = answerObject.optJSONArray("multiple_answer");
+                        List<String> multipleAnswer = new ArrayList<>();
+                        if (multipleAnswerArray != null) {
+                            for (int j = 0; j < multipleAnswerArray.length(); j++) {
+                                multipleAnswer.add(multipleAnswerArray.optString(j));
+                            }
+                        }
+                        question.setMultipleAnswer(multipleAnswer);
+                    } else if (answerObject.has("answer")) {
+                        question.setQuestionAnswer(answerObject.optString("answer"));
+                    }
+                }
+            }
+
+            return new SurveyDraft(phase, updatePath, externalPending);
+        } catch (JSONException e) {
+            Log.e("SurveyDraft", "Failed to restore draft: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Finds a question in the list by its id.
+     *
+     * @param questions  The list of questions to search.
+     * @param questionId The id to match.
+     * @return The matching question, or null if none is found.
+     */
+    private static StudyResponse.Surveys.Questions findQuestionById(List<StudyResponse.Surveys.Questions> questions, int questionId) {
+        for (StudyResponse.Surveys.Questions question : questions) {
+            Integer id = question.getId();
+            if (id != null && id == questionId) {
+                return question;
+            }
+        }
+        return null;
+    }
 
     /**
      * Checks if the current survey for the user has an external survey.

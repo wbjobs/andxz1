@@ -183,6 +183,8 @@ public class SurveyViewUtils {
             RadioButton radioButton = createRadioButton(ctx, question, i);
             radio.addView(radioButton);
         }
+        // Restore a previously selected answer (draft recovery). Runs before listeners are attached.
+        preselectRadioOption(radio, question.getQuestionAnswer());
         surveyTitle.setText(formatQuestionText(ctx, question.getContent().getLabel_text(), question.isRequired()));
     }
 
@@ -197,6 +199,10 @@ public class SurveyViewUtils {
             CheckBox checkBox = createCheckBox(ctx, question, question.getContent().getOptions().indexOf(item));
             checkBox.setText(item);
             checkBox.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            // Restore a previously selected option (draft recovery). Runs before listeners are attached.
+            if (question.getMultipleAnswer() != null && question.getMultipleAnswer().contains(item)) {
+                checkBox.setChecked(true);
+            }
             checkboxContainer.addView(checkBox);
         }
 
@@ -208,6 +214,12 @@ public class SurveyViewUtils {
         TextView surveyTitle = view.findViewById(R.id.survey_question_tv);
 
         lableEditText.setVisibility(View.VISIBLE);
+
+        // Restore a previously entered answer (draft recovery).
+        String savedAnswer = question.getQuestionAnswer();
+        if (savedAnswer != null && !savedAnswer.isEmpty()) {
+            lableEditText.setText(savedAnswer);
+        }
 
         surveyTitle.setText(formatQuestionText(ctx, question.getContent().getLabel_text(), question.isRequired()));
     }
@@ -268,6 +280,28 @@ public class SurveyViewUtils {
     @NonNull
     private static CheckBox createCheckBox(Context ctx, StudyResponse.Surveys.Questions question, int position) {
         return createButton(ctx, question, position, CheckBox.class);
+    }
+
+    /**
+     * Checks the radio button whose label matches the saved answer, used to restore a draft selection.
+     *
+     * @param radioGroup  The radio group whose option should be re-selected.
+     * @param savedAnswer The previously selected option text, or null/empty when there is nothing to restore.
+     */
+    private static void preselectRadioOption(RadioGroup radioGroup, String savedAnswer) {
+        if (savedAnswer == null || savedAnswer.isEmpty()) {
+            return;
+        }
+        for (int i = 0; i < radioGroup.getChildCount(); i++) {
+            View child = radioGroup.getChildAt(i);
+            if (child instanceof RadioButton) {
+                RadioButton radioButton = (RadioButton) child;
+                if (savedAnswer.equals(radioButton.getText().toString())) {
+                    radioButton.setChecked(true);
+                    return;
+                }
+            }
+        }
     }
 
     public void setSurveyTitleAndDescription(TextView surveyTitle, TextView surveyDescription, StudyResponse.Surveys firstSurvey) {

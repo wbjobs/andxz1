@@ -5,6 +5,7 @@ import androidx.room.Room
 import org.onebusaway.android.database.AppDatabase
 import org.onebusaway.android.ui.survey.entity.Study
 import org.onebusaway.android.ui.survey.entity.Survey
+import org.onebusaway.android.ui.survey.utils.SurveyDbHelper
 
 /**
  * Repository class for managing Study and Survey data operations.
@@ -42,6 +43,18 @@ class SurveyRepository(context: Context) {
 
     suspend fun checkSurveyCompleted(surveyId: Int): Boolean {
         return surveysDao.isSurveyIdExists(surveyId)
+    }
+
+    suspend fun getSurvey(surveyId: Int): Survey? {
+        return surveysDao.getSurveyById(surveyId)
+    }
+
+    suspend fun getSurveyState(surveyId: Int): Int? {
+        return surveysDao.getSurveyState(surveyId)
+    }
+
+    suspend fun markCompletedById(surveyId: Int) {
+        surveysDao.setSurveyStateClearDraft(surveyId, SurveyDbHelper.SURVEY_COMPLETED)
     }
 
     suspend fun getAllSurveys(): List<Survey> {
