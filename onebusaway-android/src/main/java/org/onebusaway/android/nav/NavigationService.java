@@ -85,8 +85,6 @@ public class NavigationService extends Service implements LocationHelper.Listene
 
     public static boolean mFirstFeedback = true;
 
-    private static final int RECORDING_THRESHOLD = NavigationServiceProvider.DISTANCE_THRESHOLD + 100;
-
     private LocationHelper mLocationHelper = null;
     private Location mLastLocation = null;
 
@@ -208,7 +206,9 @@ public class NavigationService extends Service implements LocationHelper.Listene
             mNavProvider.locationUpdated(location);
         }
 
-        if (mNavProvider.mSectoCurDistance <= RECORDING_THRESHOLD) {
+        // Start logging once we are within (Get Ready distance + 100 m) of the second-to-last
+        // stop, tracking the configurable Get Ready trigger (legacy default: 200 + 100 = 300).
+        if (mNavProvider.mSectoCurDistance <= mNavProvider.getGetReadyDistance() + 100) {
             writeToLog(location);
         }
         mLastLocation = location;

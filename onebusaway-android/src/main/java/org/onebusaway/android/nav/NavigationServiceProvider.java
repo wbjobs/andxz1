@@ -65,7 +65,10 @@ public class NavigationServiceProvider implements TextToSpeech.OnInitListener {
     private static final long[] VIBRATION_PATTERN = new long[]{
             2000, 1000, 2000, 1000, 2000, 1000, 2000, 1000, 2000, 1000
     };
-    public static final int DISTANCE_THRESHOLD = 200;
+    // Default alert distances (meters) from the second-to-last stop, used when the user has not
+    // overridden them in Advanced Settings. These reproduce the historical hardcoded behavior.
+    public static final int DEFAULT_GET_READY_DISTANCE_METERS = 200;
+    public static final int DEFAULT_PULL_CORD_DISTANCE_METERS = 20;
 
     // Number of times to repeat voice commands
     private static final int NUM_PULL_CORD_REPEAT = 10;
@@ -96,6 +99,12 @@ public class NavigationServiceProvider implements TextToSpeech.OnInitListener {
     public static TextToSpeech mTTS;          // TextToSpeech for speaking commands.
 
     SharedPreferences mSettings = Application.getPrefs();  // Shared Prefs
+
+    // Configurable alert distances (meters) read once at construction. Absent/invalid prefs fall
+    // back to the defaults above, so behavior is identical to legacy when the user hasn't changed
+    // the settings (including instrumented tests, which construct this provider with no prefs set).
+    private final int mGetReadyDistance = getConfiguredGetReadyDistance();
+    private final int mPullCordDistance = getConfiguredPullCordDistance();
 
     private String mTripId;             // Trip ID
     private String mStopId;             // Stop ID
@@ -153,6 +162,51 @@ public class NavigationServiceProvider implements TextToSpeech.OnInitListener {
      */
     public int getPathLinkIndex() {
         return mPathLinkIndex;
+    }
+
+    /**
+     * Returns the configured "Get Ready" trigger distance (meters) from preferences, or the
+     * default if the preference is unset or invalid.
+     */
+    public static int getConfiguredGetReadyDistance() {
+        return readDistancePref(R.string.preference_key_nav_get_ready_distance,
+                DEFAULT_GET_READY_DISTANCE_METERS);
+    }
+
+    /**
+     * Returns the configured "Pull the cord" trigger distance (meters) from preferences, or the
+     * default if the preference is unset or invalid.
+     */
+    public static int getConfiguredPullCordDistance() {
+        return readDistancePref(R.string.preference_key_nav_pull_cord_distance,
+                DEFAULT_PULL_CORD_DISTANCE_METERS);
+    }
+
+    /**
+     * Reads an integer distance (meters) stored by an EditTextPreference (which persists values as
+     * Strings). Falls back to defaultMeters when the value is missing, empty, non-numeric, or not
+     * positive.
+     */
+    private static int readDistancePref(int keyResId, int defaultMeters) {
+        String key = Application.get().getString(keyResId);
+        String value = Application.getPrefs().getString(key, null);
+        if (value == null) {
+            return defaultMeters;
+        }
+        try {
+            int meters = Integer.parseInt(value.trim());
+            return meters > 0 ? meters : defaultMeters;
+        } catch (NumberFormatException e) {
+            return defaultMeters;
+        }
+    }
+
+    /**
+     * Returns the "Get Ready" distance (meters) used by this provider instance. Used by
+     * NavigationService to derive the GPS-logging recording window.
+     */
+    public int getGetReadyDistance() {
+        return mGetReadyDistance;
     }
 
     /**
@@ -437,21 +491,28 @@ public class NavigationServiceProvider implements TextToSpeech.OnInitListener {
 
             } else */
             float lastToSecDistance = lastCoords.distanceTo(secondToLastCoords);
+            // Pull-the-cord distance bands (meters) around the second-to-last stop. The core
+            // boundary is user-configurable; mid/arm are fixed offsets so the default (core=20)
+            // reproduces the legacy 20/50/100 bands exactly. Speed gates and lastToSecDistance
+            // (the geometric gap between the two stops) are intentionally left unchanged.
+            final int core = mPullCordDistance;
+            final int mid = mPullCordDistance + 30;
+            final int arm = mPullCordDistance + 80;
             Log.d(TAG, "Detecting stop. distance_d=" +
                     distance_d + ". stop_type=" + stop_type + " speed=" + speed);
             if (stop_type == 1) {
                 /* Check if the bus is on the second to last stop */
-                if ((distance_d > 50) && (distance_d < 100) && (distance_d != -1) && !m100_a) {
+                if ((distance_d > mid) && (distance_d < arm) && (distance_d != -1) && !m100_a) {
                     m100_a = true;
                     Log.d(TAG, "Case 1: false");
                     return false;
                 }
-                if ((distance_d > 20) && (distance_d < 50) && (distance_d != -1) && !m50_a) {
+                if ((distance_d > core) && (distance_d < mid) && (distance_d != -1) && !m50_a) {
                     m50_a = true;
                     Log.d(TAG, "Case 2: false");
                     return false;
                 }
-                if ((distance_d < 20) && (distance_d != -1) && !m20_a) {
+                if ((distance_d < core) && (distance_d != -1) && !m20_a) {
                     m20_a = true;
                     if (speed > 15 && lastToSecDistance < 100) {
                         Log.d(TAG, "Case 3: true");
@@ -460,7 +521,7 @@ public class NavigationServiceProvider implements TextToSpeech.OnInitListener {
                     Log.d(TAG, "Case 3: false");
                     return false;
                 }
-                if ((distance_d < 20) && (distance_d != -1) && m20_a && !m20_d) {
+                if ((distance_d < core) && (distance_d != -1) && m20_a && !m20_d) {
                     m20_d = true;
                     if (speed < 10) {
                         Log.d(TAG, "Case 4: false");
@@ -470,7 +531,7 @@ public class NavigationServiceProvider implements TextToSpeech.OnInitListener {
                         return true;
                     }
                 }
-                if ((distance_d > 20) && (distance_d < 50) && (distance_d != -1) && !m50_d && (m20_d
+                if ((distance_d > core) && (distance_d < mid) && (distance_d != -1) && !m50_d && (m20_d
                         || m20_a)) {
                     m50_d = true;
                     Log.d(TAG, "Case 5: true");
@@ -501,7 +562,7 @@ public class NavigationServiceProvider implements TextToSpeech.OnInitListener {
                 mNavProvider.updateUi(EVENT_TYPE_UPDATE_DISTANCE);                 // Update distance notification
 
                 // Check if distance from 2nd-to-last stop is less than threshold.
-                if (directDistance < DISTANCE_THRESHOLD) {
+                if (directDistance < mGetReadyDistance) {
                     if (proximityEvent(EVENT_TYPE_GET_READY, ALERT_STATE_NONE)) {
                         mNavProvider.updateUi(EVENT_TYPE_GET_READY);
                         Log.d(TAG, "-----Get ready!");

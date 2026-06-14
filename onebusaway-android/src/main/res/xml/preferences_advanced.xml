@@ -48,5 +48,17 @@
             android:key="@string/preference_key_reset_donation_timestamps"
             android:title="@string/preferences_reset_donation_timestamps_title"
             android:summary="@string/preferences_reset_donation_timestamps_summary" />
+        <EditTextPreference
+            android:inputType="number"
+            android:defaultValue="200"
+            android:key="@string/preference_key_nav_get_ready_distance"
+            android:title="@string/preferences_nav_get_ready_distance_title"
+            android:summary="@string/preferences_nav_get_ready_distance_summary" />
+        <EditTextPreference
+            android:inputType="number"
+            android:defaultValue="20"
+            android:key="@string/preference_key_nav_pull_cord_distance"
+            android:title="@string/preferences_nav_pull_cord_distance_title"
+            android:summary="@string/preferences_nav_pull_cord_distance_summary" />
     </PreferenceCategory>
 </PreferenceScreen>
