@@ -86,6 +86,7 @@ import org.onebusaway.android.util.ArrivalInfoUtils;
 import org.onebusaway.android.util.BuildFlavorUtils;
 import org.onebusaway.android.util.DBUtil;
 import org.onebusaway.android.util.FragmentUtils;
+import org.onebusaway.android.util.LayerUtils;
 import org.onebusaway.android.util.LocationUtils;
 import org.onebusaway.android.util.PreferenceUtils;
 import org.onebusaway.android.util.ReminderUtils;
@@ -772,6 +773,9 @@ public class ArrivalsListFragment extends ListFragment implements LoaderManager.
 
                     routeDialog.show(getFragmentManager(), RouteFavoriteDialogFragment.TAG);
                 } else if (which == 1) {
+                    // "Show vehicles on map": ensure the vehicle layer is on so the route map
+                    // honors this action even if the user previously toggled the layer off.
+                    LayerUtils.setLayerVisible(LayerUtils.vehicleLayerInfo, true);
                     showRouteOnMap(arrivalInfo);
                 } else if (which == 2) {
                     goToTripDetails(arrivalInfo);

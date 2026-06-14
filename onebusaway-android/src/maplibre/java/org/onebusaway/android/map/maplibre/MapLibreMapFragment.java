@@ -55,6 +55,7 @@ import org.onebusaway.android.map.ObaMapFragment.OnProgressBarChangedListener;
 import org.onebusaway.android.map.RouteMapController;
 import org.onebusaway.android.map.StopMapController;
 import org.onebusaway.android.map.bike.BikeshareMapController;
+import org.onebusaway.android.util.LayerUtils;
 import org.onebusaway.android.region.ObaRegionsTask;
 import org.onebusaway.android.ui.HomeActivity;
 import org.onebusaway.android.ui.LayersSpeedDialAdapter;
@@ -167,39 +168,55 @@ public class MapLibreMapFragment extends SupportMapFragment
 
     @Override
     public void onActivateLayer(LayerInfo layer) {
-        switch (layer.getLayerlabel()) {
-            case "Bikeshare": {
-                for (MapModeController controller : mControllers) {
-                    if (controller instanceof BikeshareMapController) {
-                        ((BikeshareMapController) controller).showBikes(true);
-                        ObaAnalytics.reportUiEvent(null,
-                                Application.get().getPlausibleInstance(),
-                                PlausibleAnalytics.REPORT_MAP_EVENT_URL,
-                                getString(R.string.analytics_layer_bikeshare),
-                                getString(R.string.analytics_label_bikeshare_activated));
-                    }
+        if (LayerUtils.LAYER_ID_BIKESHARE.equals(layer.getId())) {
+            for (MapModeController controller : mControllers) {
+                if (controller instanceof BikeshareMapController) {
+                    ((BikeshareMapController) controller).showBikes(true);
                 }
-                break;
             }
+            ObaAnalytics.reportUiEvent(null,
+                    Application.get().getPlausibleInstance(),
+                    PlausibleAnalytics.REPORT_MAP_EVENT_URL,
+                    getString(R.string.analytics_layer_bikeshare),
+                    getString(R.string.analytics_label_bikeshare_activated));
+        } else if (LayerUtils.LAYER_ID_VEHICLES.equals(layer.getId())) {
+            for (MapModeController controller : mControllers) {
+                if (controller instanceof RouteMapController) {
+                    ((RouteMapController) controller).showVehicles(true);
+                }
+            }
+            ObaAnalytics.reportUiEvent(null,
+                    Application.get().getPlausibleInstance(),
+                    PlausibleAnalytics.REPORT_MAP_EVENT_URL,
+                    getString(R.string.analytics_layer_vehicles),
+                    getString(R.string.analytics_label_vehicles_activated));
         }
     }
 
     @Override
     public void onDeactivateLayer(LayerInfo layer) {
-        switch (layer.getLayerlabel()) {
-            case "Bikeshare": {
-                for (MapModeController controller : mControllers) {
-                    if (controller instanceof BikeshareMapController) {
-                        ((BikeshareMapController) controller).showBikes(false);
-                        ObaAnalytics.reportUiEvent(null,
-                                Application.get().getPlausibleInstance(),
-                                PlausibleAnalytics.REPORT_MAP_EVENT_URL,
-                                getString(R.string.analytics_layer_bikeshare),
-                                getString(R.string.analytics_label_bikeshare_deactivated));
-                    }
+        if (LayerUtils.LAYER_ID_BIKESHARE.equals(layer.getId())) {
+            for (MapModeController controller : mControllers) {
+                if (controller instanceof BikeshareMapController) {
+                    ((BikeshareMapController) controller).showBikes(false);
                 }
-                break;
             }
+            ObaAnalytics.reportUiEvent(null,
+                    Application.get().getPlausibleInstance(),
+                    PlausibleAnalytics.REPORT_MAP_EVENT_URL,
+                    getString(R.string.analytics_layer_bikeshare),
+                    getString(R.string.analytics_label_bikeshare_deactivated));
+        } else if (LayerUtils.LAYER_ID_VEHICLES.equals(layer.getId())) {
+            for (MapModeController controller : mControllers) {
+                if (controller instanceof RouteMapController) {
+                    ((RouteMapController) controller).showVehicles(false);
+                }
+            }
+            ObaAnalytics.reportUiEvent(null,
+                    Application.get().getPlausibleInstance(),
+                    PlausibleAnalytics.REPORT_MAP_EVENT_URL,
+                    getString(R.string.analytics_layer_vehicles),
+                    getString(R.string.analytics_label_vehicles_deactivated));
         }
     }
 

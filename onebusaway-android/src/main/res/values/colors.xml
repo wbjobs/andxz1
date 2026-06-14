@@ -117,6 +117,7 @@
     <!-- Layers -->
     <color name="layer_disabled">#FF777777</color>
     <color name="layer_bikeshare_color">#3a4677</color>
+    <color name="layer_vehicle_color">#00796B</color>
 
     <!-- Shortcuts -->
     <color name="shortcut_icon">@color/material_gray</color>

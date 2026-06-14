@@ -47,6 +47,7 @@ import org.onebusaway.android.map.MapModeController;
 import org.onebusaway.android.map.MapParams;
 import org.onebusaway.android.map.ObaMapFragment;
 import org.onebusaway.android.map.LayerInfo;
+import org.onebusaway.android.util.LayerUtils;
 import org.onebusaway.android.region.ObaRegionsTask;
 import org.onebusaway.android.report.ui.ReportActivity;
 import org.onebusaway.android.travelbehavior.TravelBehaviorManager;
@@ -1663,7 +1664,7 @@ public class HomeActivity extends AppCompatActivity
             mFabMyLocation.setVisibility(View.VISIBLE);
         }
         if (mLayersFab != null && mLayersFab.getVisibility() != View.VISIBLE) {
-            if (Application.isBikeshareEnabled()) {
+            if (LayerUtils.hasAnyAvailableLayer()) {
                 mLayersFab.setVisibility(View.VISIBLE);
             }
         }
@@ -1788,7 +1789,7 @@ public class HomeActivity extends AppCompatActivity
      * is updated
      */
     private void updateLayersFab() {
-        if (Application.isBikeshareEnabled()
+        if (LayerUtils.hasAnyAvailableLayer()
                 && mCurrentNavDrawerPosition == NAVDRAWER_ITEM_NEARBY) {
             mLayersFab.setVisibility(View.VISIBLE);
         } else {

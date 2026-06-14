@@ -36,47 +36,43 @@ import uk.co.markormesher.android_fab.SpeedDialMenuItem;
 /**
  * Control the display of the available layers options in a speed dial when the layers Floating
  * Action Button is clicked.
+ *
+ * The set of layers is driven entirely by {@link LayerUtils#getAvailableLayers()} and each layer's
+ * visibility is read from / written to shared preferences. This keeps the adapter agnostic of any
+ * particular layer (so new layers can be added in {@link LayerUtils}) and makes the displayed state
+ * survive activity recreation, since it is always derived from persisted preferences.
  */
 public class LayersSpeedDialAdapter extends SpeedDialMenuAdapter {
 
     private final Context context;
 
     /**
-     * Hold information of which layers are activatedLayers
+     * Listeners called when a layer option is activated/deactivated. It supports multiple:
+     * currently one listener adds/removes the layer on the map and another updates the speed dial
+     * menu state.
      */
-    private Boolean[] activatedLayers;
-
-    /**
-     * Hold information of all available layers
-     */
-    private LayerInfo[] layers;
-
-    /**
-     * Listener to be called when a layer option is activatedLayers/deativated. It supports multiple.
-     * Currently there is one listener added to actually add/remove the layer on the map and another
-     * one to update the speed dial menu state.
-     */
-    private List<LayerActivationListener> layerActivationListeners = new ArrayList<>();
+    private final List<LayerActivationListener> layerActivationListeners = new ArrayList<>();
 
     public LayersSpeedDialAdapter(Context context) {
         this.context = context;
-        setupLayers();
-        activatedLayers = new Boolean[1];
-        activatedLayers[0] = LayerUtils.isBikeshareLayerVisible();
     }
 
     public void addLayerActivationListener(LayerActivationListener listener) {
         layerActivationListeners.add(listener);
     }
 
-    private void setupLayers() {
-        layers = new LayerInfo[1];
-        layers[0] = LayerUtils.bikeshareLayerInfo;
+    /**
+     * @return the layers to display right now, in speed-dial order. Recomputed on demand so that
+     * layers becoming (un)available at runtime (e.g. bikeshare after region load) are reflected the
+     * next time the menu is (re)built.
+     */
+    private List<LayerInfo> currentLayers() {
+        return LayerUtils.getAvailableLayers();
     }
 
     @Override
     public int getCount() {
-        return 1;
+        return currentLayers().size();
     }
 
     /**
@@ -85,16 +81,10 @@ public class LayersSpeedDialAdapter extends SpeedDialMenuAdapter {
      * Note: positions start at zero closest to the FAB and increase for items further away.
      * @return the menu item to display at the specified position
      */
-    @SuppressWarnings("deprecation")
     @Override
     public SpeedDialMenuItem getMenuItem(Context context, int position) {
-        // Refresh active layer info
-        activatedLayers[0] = LayerUtils.isBikeshareLayerVisible();
-
-        LayerInfo layer = layers[position];
-
-        SpeedDialMenuItem menuItem = new SpeedDialMenuItem(context, layer.getIconDrawableId(), layer.getLayerlabel());
-        return menuItem;
+        LayerInfo layer = currentLayers().get(position);
+        return new SpeedDialMenuItem(context, layer.getIconDrawableId(), layer.getLayerlabel());
     }
 
     /**
@@ -105,18 +95,16 @@ public class LayersSpeedDialAdapter extends SpeedDialMenuAdapter {
      * @param position
      * @param label
      */
+    @SuppressWarnings("deprecation")
     @Override
     public void onPrepareItemLabel(@NotNull Context context, int position, @NotNull TextView label) {
-        // Refresh active layer info
-        activatedLayers[0] = LayerUtils.isBikeshareLayerVisible();
-
-        LayerInfo layer = layers[position];
+        LayerInfo layer = currentLayers().get(position);
 
         // Set a solid background for the speed dial item label so you can see the text over the map
         label.setText(layer.getLayerlabel());
         label.setTextColor(Color.WHITE);
         int labelDrawableId;
-        if (activatedLayers[position]) {
+        if (LayerUtils.isLayerVisible(layer)) {
             labelDrawableId = layer.getLabelBackgroundDrawableId();
         } else {
             labelDrawableId = R.drawable.speed_dial_disabled_item_label;
@@ -135,22 +123,23 @@ public class LayersSpeedDialAdapter extends SpeedDialMenuAdapter {
      */
     @Override
     public boolean onMenuItemClick(int position) {
-        if (position < activatedLayers.length) {
-            if (activatedLayers[position]) {
-                for (LayerActivationListener listener : layerActivationListeners) {
-                    if (listener != null) {
-                        listener.onDeactivateLayer(layers[position]);
-                    }
-                }
-            } else {
-                for (LayerActivationListener listener : layerActivationListeners) {
-                    if (listener != null) {
-                        listener.onActivateLayer(layers[position]);
+        List<LayerInfo> layers = currentLayers();
+        if (position < layers.size()) {
+            LayerInfo layer = layers.get(position);
+            boolean newState = !LayerUtils.isLayerVisible(layer);
+
+            // Persist first so any listener that reads the preference observes the new state.
+            persistSelection(layer, newState);
+
+            for (LayerActivationListener listener : layerActivationListeners) {
+                if (listener != null) {
+                    if (newState) {
+                        listener.onActivateLayer(layer);
+                    } else {
+                        listener.onDeactivateLayer(layer);
                     }
                 }
             }
-            activatedLayers[position] = !activatedLayers[position];
-            persistSelection(position);
             return false;
         } else {
             return super.onMenuItemClick(position);
@@ -159,24 +148,22 @@ public class LayersSpeedDialAdapter extends SpeedDialMenuAdapter {
 
     /**
      * Store the layer activation state in the default shared preferences.
-     * @param position position of the menu clicked
+     *
+     * @param layer the layer whose state changed
+     * @param visible the new visibility state to persist
      */
-    private void persistSelection(int position) {
-        SharedPreferences sp = PreferenceManager
-                .getDefaultSharedPreferences(context);
-        sp.edit().putBoolean(layers[position].getSharedPreferenceKey(), activatedLayers[position]).apply();
+    private void persistSelection(LayerInfo layer, boolean visible) {
+        SharedPreferences sp = PreferenceManager.getDefaultSharedPreferences(context);
+        sp.edit().putBoolean(layer.getSharedPreferenceKey(), visible).apply();
     }
 
     @SuppressWarnings("deprecation")
     @Override
     public int getBackgroundColour(int position) {
-        // Refresh active layer info
-        activatedLayers[0] = LayerUtils.isBikeshareLayerVisible();
-
-        int activatedColor = layers[position].getLayerColor();
+        LayerInfo layer = currentLayers().get(position);
+        int activatedColor = layer.getLayerColor();
         int deactivatedColor = context.getResources().getColor(R.color.layer_disabled);
-        return activatedLayers[position] ?
-                activatedColor : deactivatedColor;
+        return LayerUtils.isLayerVisible(layer) ? activatedColor : deactivatedColor;
     }
 
     @Override

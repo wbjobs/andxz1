@@ -53,4 +53,28 @@ public interface LayerInfo {
      * @return unique shared preferences key
      */
     String getSharedPreferenceKey();
+
+    /**
+     * Stable, non-localized identifier for this layer (e.g. "bikeshare", "vehicles").
+     * Used to dispatch activation/deactivation, so it must NOT be derived from the
+     * (localized) layer label.
+     *
+     * @return stable layer id
+     */
+    String getId();
+
+    /**
+     * Whether this layer is currently available for the active region/configuration. Layers that
+     * are not available are not shown in the layers speed dial.
+     *
+     * @return true if the layer can be offered to the user right now
+     */
+    boolean isAvailable();
+
+    /**
+     * Whether this layer should be visible by default, before the user has expressed a preference.
+     *
+     * @return default visibility used when no preference has been stored yet
+     */
+    boolean defaultVisible();
 }

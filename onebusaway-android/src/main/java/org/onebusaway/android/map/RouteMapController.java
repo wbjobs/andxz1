@@ -27,6 +27,7 @@ import org.onebusaway.android.io.request.ObaTripsForRouteRequest;
 import org.onebusaway.android.io.request.ObaTripsForRouteResponse;
 import org.onebusaway.android.map.MapUtils;
 import org.onebusaway.android.extrapolation.data.RoutePoller;
+import org.onebusaway.android.util.LayerUtils;
 import org.onebusaway.android.util.LocationUtils;
 import org.onebusaway.android.util.UIUtils;
 
@@ -82,6 +83,9 @@ public class RouteMapController implements MapModeController {
     private String mPendingTripSelection;
 
     private long mLastUpdatedTimeVehicles;
+
+    /** Most recent vehicles response, cached so the layer can re-render when toggled back on. */
+    private ObaTripsForRouteResponse mLastVehiclesResponse;
 
     public RouteMapController(Callback callback) {
         mFragment = callback;
@@ -343,7 +347,17 @@ public class RouteMapController implements MapModeController {
     }
 
     private void onVehiclesResponse(ObaTripsForRouteResponse response) {
+        mLastVehiclesResponse = response;
+
         ObaMapView obaMapView = mFragment.getMapView();
+
+        if (!LayerUtils.isVehiclesLayerVisible()) {
+            // Vehicles layer is toggled off: keep polling so markers are fresh if it's re-enabled,
+            // but don't render them on the map.
+            obaMapView.removeVehicleOverlay();
+            mLastUpdatedTimeVehicles = UIUtils.getCurrentTimeForComparison();
+            return;
+        }
 
         HashSet<String> routes = new HashSet<>(1);
         routes.add(mRouteId);
@@ -361,6 +375,27 @@ public class RouteMapController implements MapModeController {
         }
 
         mLastUpdatedTimeVehicles = UIUtils.getCurrentTimeForComparison();
+    }
+
+    /**
+     * Shows or hides real-time vehicles for the current route, driven by the Vehicles map layer.
+     * Showing re-renders the most recent polled response immediately (if any); subsequent updates
+     * are gated in {@link #onVehiclesResponse(ObaTripsForRouteResponse)}.
+     *
+     * @param show true to render vehicles, false to remove them from the map
+     */
+    public void showVehicles(boolean show) {
+        ObaMapView obaMapView = mFragment.getMapView();
+        if (show) {
+            if (mLastVehiclesResponse != null && mRouteId != null) {
+                HashSet<String> routes = new HashSet<>(1);
+                routes.add(mRouteId);
+                obaMapView.updateVehicles(routes, mLastVehiclesResponse);
+            }
+            // If there's no cached response yet, the next poll will render once the layer is on.
+        } else {
+            obaMapView.removeVehicleOverlay();
+        }
     }
 
     //
