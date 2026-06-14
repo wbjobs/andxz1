@@ -117,6 +117,38 @@ The keys cannot be used by other apps or for server-side access.
 ./gradlew assembleMybrandGoogleDebug
 ```
 
+### Step 6: Validate Your Configuration
+
+Run the brand validation task to check for common onboarding mistakes:
+
+```bash
+./gradlew validateBrandFlavors
+```
+
+This validates:
+
+- **Required resource files** — `strings.xml` (with `app_name`), `colors.xml` (with `brand_color`), `values-night/colors.xml`, `do_not_translate.xml`, and launcher icons in all 5 density buckets
+- **Branded `%1$s` strings** — If your brand overrides any string that uses `%1$s` placeholders, all locale overrides must also include the placeholder
+- **Firebase registration** — Your `applicationId` must have a matching entry in `google-services.json`
+- **Source set directory** — `src/mybrand/` must exist alongside `flavors/mybrand.gradle`
+
+Each error is prefixed with `[mybrand:category]` so you can quickly identify what's missing:
+
+| Prefix | Meaning |
+|--------|---------|
+| `[mybrand:resource]` | Missing or incomplete resource file |
+| `[mybrand:strings]` | `%1$s` placeholder inconsistency in translations |
+| `[mybrand:firebase]` | `applicationId` not found in `google-services.json` |
+| `[mybrand:sourceset]` | Source directory missing for flavor |
+
+Fix all reported errors before submitting your PR. The validation also runs automatically in CI.
+
+You can also run the string placeholder validator separately:
+
+```bash
+./gradlew validateStringPlaceholders
+```
+
 ## Configuration Reference
 
 ### Multi-Region Configuration (like `agencyX.gradle`)

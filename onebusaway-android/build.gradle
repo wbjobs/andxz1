@@ -204,6 +204,33 @@ def getPeliasKey(productFlavor) {
     }
 }
 
+/**
+ * Discovers brand flavors by parsing flavors/*.gradle files.
+ * Returns a list of maps with keys: name, applicationId, isDefault, gradleFile.
+ * Does not rely on AGP internals — works at configuration time.
+ */
+def discoverBrandFlavors() {
+    def brands = []
+    def flavorsDir = file("flavors")
+    if (!flavorsDir.exists()) return brands
+    flavorsDir.eachFileMatch(~/.*\.gradle/) { f ->
+        if (f.name == "load-flavors.gradle") return
+        def text = f.text
+        def brandMatcher = (text =~ /android\.productFlavors\s*\{\s*(\w+)\s*\{/)
+        def appIdMatcher = (text =~ /applicationId\s+"([^"]+)"/)
+        def defaultMatcher = (text =~ /isDefault\s*=\s*true/)
+        if (brandMatcher.find() && appIdMatcher.find()) {
+            brands << [
+                name         : brandMatcher[0][1],
+                applicationId: appIdMatcher[0][1],
+                isDefault    : defaultMatcher.find(),
+                gradleFile   : f
+            ]
+        }
+    }
+    return brands
+}
+
 // Exclude all classes from dependencies that conflict with Android platform classes (#849)
 configurations {
     all {
@@ -311,6 +338,170 @@ play {
 }
 
 /**
+ * Validates that every brand flavor has the required resources, branded string
+ * placeholders, Firebase registration, and source set directories.
+ *
+ * Skips the default flavor (isDefault = true, i.e. "oba") for resource and source
+ * set checks because it inherits everything from src/main/.
+ *
+ * Run with: ./gradlew validateBrandFlavors
+ */
+tasks.register('validateBrandFlavors') {
+    group = 'verification'
+    description = 'Validates white-label brand flavor configuration (resources, strings, firebase, source sets)'
+
+    doLast {
+        def brands = discoverBrandFlavors()
+        if (brands.isEmpty()) {
+            println "No brand flavors found in flavors/ directory"
+            return
+        }
+
+        println "Validating ${brands.size()} brand flavor(s): ${brands.collect { it.name }.join(', ')}"
+        def errors = []
+
+        // --- Helper closures ---
+
+        // [BRAND:resource] Check minimum required resource files
+        def checkResources = { brand ->
+            if (brand.isDefault) return
+            def resDir = file("src/${brand.name}/res")
+            if (!resDir.exists()) return // source set check will catch this
+
+            def requiredFiles = [
+                "values/strings.xml"         : "strings.xml (must contain app_name)",
+                "values/colors.xml"          : "colors.xml (must contain brand_color)",
+                "values-night/colors.xml"    : "values-night/colors.xml (dark theme)",
+                "values/do_not_translate.xml": "do_not_translate.xml (API keys/URLs)",
+            ]
+
+            requiredFiles.each { relPath, desc ->
+                def f = new File(resDir, relPath)
+                if (!f.exists()) {
+                    errors << "[${brand.name}:resource] Missing required file: src/${brand.name}/res/${relPath} (${desc})"
+                }
+            }
+
+            // Check app_name exists in strings.xml
+            def stringsFile = new File(resDir, "values/strings.xml")
+            if (stringsFile.exists()) {
+                def xml = new groovy.xml.XmlSlurper().parse(stringsFile)
+                def appNameNode = xml.string.find { it.@name.toString() == "app_name" }
+                if (appNameNode == null || appNameNode.text().trim().isEmpty()) {
+                    errors << "[${brand.name}:resource] strings.xml is missing or has empty 'app_name' string: src/${brand.name}/res/values/strings.xml"
+                }
+            }
+
+            // Check brand_color in colors.xml
+            def colorsFile = new File(resDir, "values/colors.xml")
+            if (colorsFile.exists()) {
+                def xml = new groovy.xml.XmlSlurper().parse(colorsFile)
+                def brandColorNode = xml.color.find { it.@name.toString() == "brand_color" }
+                if (brandColorNode == null) {
+                    errors << "[${brand.name}:resource] colors.xml is missing 'brand_color': src/${brand.name}/res/values/colors.xml"
+                }
+            }
+
+            // Check launcher icons in all density buckets
+            def densities = ["mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"]
+            densities.each { density ->
+                def iconFile = new File(resDir, "mipmap-${density}/ic_launcher.png")
+                if (!iconFile.exists()) {
+                    errors << "[${brand.name}:resource] Missing launcher icon: src/${brand.name}/res/mipmap-${density}/ic_launcher.png"
+                }
+            }
+        }
+
+        // [BRAND:strings] Check that brand overrides of %1$s strings preserve the placeholder
+        def checkBrandedStrings = { brand ->
+            if (brand.isDefault) return
+            def resDir = file("src/${brand.name}/res")
+            if (!resDir.exists()) return
+
+            // Build set of string names that use %1$s in main
+            def mainStringsFile = file("src/main/res/values/strings.xml")
+            if (!mainStringsFile.exists()) return
+            def mainXml = new groovy.xml.XmlSlurper().parse(mainStringsFile)
+            def brandedNames = new HashSet<String>()
+            mainXml.string.each { node ->
+                if (node.text().contains('%1$s')) {
+                    brandedNames.add(node.@name.toString())
+                }
+            }
+
+            // Check all locale dirs under this brand's res/
+            resDir.eachDir { dir ->
+                if (!dir.name.startsWith("values")) return
+                def stringsFile = new File(dir, "strings.xml")
+                if (!stringsFile.exists()) return
+
+                def xml = new groovy.xml.XmlSlurper().parse(stringsFile)
+                def locale = dir.name == "values" ? "default" : dir.name.replace("values-", "")
+
+                xml.string.each { node ->
+                    def name = node.@name.toString()
+                    def value = node.text()
+                    if (brandedNames.contains(name) && !value.contains('%1$s')) {
+                        errors << "[${brand.name}:strings] String '${name}' overrides a %1\$s branded string but is missing the placeholder in ${locale}/strings.xml"
+                    }
+                }
+            }
+        }
+
+        // [BRAND:firebase] Check google-services.json contains each brand's applicationId
+        def checkFirebase = { brand ->
+            def gsFile = file("google-services.json")
+            if (!gsFile.exists()) return // Will be caught as a single warning below
+
+            def json = new groovy.json.JsonSlurper().parse(gsFile)
+            def registeredIds = json.client.collect {
+                it.client_info?.android_client_info?.package_name
+            }.findAll { it != null }
+
+            if (!registeredIds.contains(brand.applicationId)) {
+                errors << "[${brand.name}:firebase] applicationId '${brand.applicationId}' not found in google-services.json.\n" +
+                        "    To fix: Add a Firebase Android app with package name '${brand.applicationId}' in the Firebase Console,\n" +
+                        "    then replace google-services.json with the updated file."
+            }
+        }
+
+        // [BRAND:sourceset] Check that non-default flavors have a source directory
+        def checkSourceSet = { brand ->
+            if (brand.isDefault) return
+            def srcDir = file("src/${brand.name}")
+            if (!srcDir.exists()) {
+                errors << "[${brand.name}:sourceset] Flavor gradle file exists (flavors/${brand.name}.gradle) but source directory src/${brand.name}/ is missing.\n" +
+                        "    Create the directory with required resources. See flavors/README.md."
+            }
+        }
+
+        // --- Run all checks ---
+        def hasGsFile = file("google-services.json").exists()
+        if (!hasGsFile) {
+            errors << "[global:firebase] google-services.json not found. Firebase features will not work.\n" +
+                    "    Download it from the Firebase Console and place it in onebusaway-android/google-services.json."
+        }
+
+        brands.each { brand ->
+            checkResources(brand)
+            checkBrandedStrings(brand)
+            checkFirebase(brand)
+            checkSourceSet(brand)
+        }
+
+        // --- Report ---
+        if (errors) {
+            println "\n❌ Brand flavor validation failed with ${errors.size()} error(s):\n"
+            errors.each { println "  - $it" }
+            println "\nSee flavors/README.md for the full white-label onboarding guide."
+            throw new GradleException("Brand flavor validation failed. Fix the errors above and re-run.")
+        } else {
+            println "✓ All brand flavors passed validation"
+        }
+    }
+}
+
+/**
  * Validates that strings with %1$s placeholders in the base English strings.xml
  * also have the placeholder in all translation files. This prevents runtime crashes
  * from mismatched format strings in white-label brands.
@@ -362,6 +553,33 @@ tasks.register('validateStringPlaceholders') {
             }
         }
 
+        // Also check brand-specific translation directories for %1$s consistency
+        def brands = discoverBrandFlavors()
+        brands.each { brand ->
+            if (brand.isDefault) return
+            def brandResDir = file("src/${brand.name}/res")
+            if (!brandResDir.exists()) return
+
+            brandResDir.eachDir { dir ->
+                if (!dir.name.startsWith("values-")) return // only translation dirs
+                def brandTransFile = new File(dir, "strings.xml")
+                if (!brandTransFile.exists()) return
+
+                def locale = dir.name.replace("values-", "")
+                def transXml = new groovy.xml.XmlSlurper().parse(brandTransFile)
+
+                stringsWithPlaceholder.each { name, baseValue ->
+                    def transNode = transXml.string.find { it.@name.toString() == name }
+                    if (transNode != null) {
+                        def transValue = transNode.text()
+                        if (!transValue.contains('%1$s')) {
+                            errors << "[${brand.name}:$locale] String '$name' is missing %1\$s placeholder"
+                        }
+                    }
+                }
+            }
+        }
+
         if (errors) {
             println "\n❌ Found ${errors.size()} placeholder consistency errors:\n"
             errors.each { println "  - $it" }
@@ -372,5 +590,11 @@ tasks.register('validateStringPlaceholders') {
             println "✓ All translations have consistent placeholders"
         }
     }
+}
+
+// Wire validation tasks into the check lifecycle so CI picks them up automatically
+tasks.named('check').configure {
+    dependsOn 'validateBrandFlavors'
+    dependsOn 'validateStringPlaceholders'
 }
 
