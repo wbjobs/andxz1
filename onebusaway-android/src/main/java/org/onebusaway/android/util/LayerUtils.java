@@ -22,6 +22,9 @@ import org.onebusaway.android.R;
 import org.onebusaway.android.app.Application;
 import org.onebusaway.android.map.LayerInfo;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Utility methods related to creating layers. Currently only methods related to the bikeshare layer
  * are present as this is the only layer at the moment.
@@ -38,7 +41,12 @@ public class LayerUtils {
      */
     public static final LayerInfo bikeshareLayerInfo = new LayerInfo() {
         @Override
-        public String getLayerlabel() {
+        public LayerType getLayerType() {
+            return LayerType.BIKESHARE;
+        }
+
+        @Override
+        public String getLayerLabel() {
             return Application.get().getString(R.string.layers_speedial_bikeshare_label);
         }
 
@@ -75,5 +83,68 @@ public class LayerUtils {
     public static boolean isBikeshareLayerVisible() {
         return Application.isBikeshareEnabled() && Application.getPrefs().getBoolean(
                 Application.get().getString(R.string.preference_key_layer_bikeshare_visible), true);
+    }
+
+    /**
+     * Information necessary to create Speed Dial menu on the Layers FAB.
+     * @return LayerInfo instance for vehicle layer
+     */
+    public static final LayerInfo vehicleLayerInfo = new LayerInfo() {
+        @Override
+        public LayerType getLayerType() {
+            return LayerType.VEHICLE;
+        }
+
+        @Override
+        public String getLayerLabel() {
+            return Application.get().getString(R.string.layers_speedial_vehicle_label);
+        }
+
+        @Override
+        public int getLabelBackgroundDrawableId() {
+            return R.drawable.speed_dial_vehicle_item_label;
+        }
+
+        @Override
+        public int getIconDrawableId() {
+            return R.drawable.ic_directions_bus_white;
+        }
+
+        @Override
+        public int getLayerColor() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                return Application.get().getColor(R.color.layer_vehicle_color);
+            } else {
+                //noinspection deprecation
+                return Application.get().getResources().getColor(R.color.layer_vehicle_color);
+            }
+        }
+
+        @Override
+        public String getSharedPreferenceKey() {
+            return Application.get().getString(R.string.preference_key_layer_vehicle_visible);
+        }
+    };
+
+    /**
+     * @return true if the vehicle layer is active and visible
+     */
+    public static boolean isVehicleLayerVisible() {
+        return Application.getPrefs().getBoolean(
+                Application.get().getString(R.string.preference_key_layer_vehicle_visible), true);
+    }
+
+    /**
+     * Returns the list of layers available for the speed dial.
+     * Vehicles are always available (uses OBA API).
+     * Bikeshare is only available when the region supports OTP bikeshare.
+     */
+    public static List<LayerInfo> getAvailableLayers() {
+        List<LayerInfo> available = new ArrayList<>();
+        available.add(vehicleLayerInfo);
+        if (Application.isBikeshareEnabled()) {
+            available.add(bikeshareLayerInfo);
+        }
+        return available;
     }
 }

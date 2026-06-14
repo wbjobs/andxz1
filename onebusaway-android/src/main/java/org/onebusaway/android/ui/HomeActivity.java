@@ -56,6 +56,7 @@ import org.onebusaway.android.ui.survey.utils.SurveyViewUtils;
 import org.onebusaway.android.ui.weather.RegionCallback;
 import org.onebusaway.android.ui.weather.WeatherUtils;
 import org.onebusaway.android.util.FragmentUtils;
+import org.onebusaway.android.util.LayerUtils;
 import org.onebusaway.android.util.PermissionUtils;
 import org.onebusaway.android.util.PreferenceUtils;
 import org.onebusaway.android.util.RegionUtils;
@@ -1663,7 +1664,7 @@ public class HomeActivity extends AppCompatActivity
             mFabMyLocation.setVisibility(View.VISIBLE);
         }
         if (mLayersFab != null && mLayersFab.getVisibility() != View.VISIBLE) {
-            if (Application.isBikeshareEnabled()) {
+            if (!LayerUtils.getAvailableLayers().isEmpty()) {
                 mLayersFab.setVisibility(View.VISIBLE);
             }
         }
@@ -1788,7 +1789,7 @@ public class HomeActivity extends AppCompatActivity
      * is updated
      */
     private void updateLayersFab() {
-        if (Application.isBikeshareEnabled()
+        if (!LayerUtils.getAvailableLayers().isEmpty()
                 && mCurrentNavDrawerPosition == NAVDRAWER_ITEM_NEARBY) {
             mLayersFab.setVisibility(View.VISIBLE);
         } else {

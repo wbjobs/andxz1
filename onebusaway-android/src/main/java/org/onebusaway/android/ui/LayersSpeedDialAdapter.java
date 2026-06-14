@@ -42,17 +42,17 @@ public class LayersSpeedDialAdapter extends SpeedDialMenuAdapter {
     private final Context context;
 
     /**
-     * Hold information of which layers are activatedLayers
+     * Hold information of which layers are activated
      */
-    private Boolean[] activatedLayers;
+    private List<Boolean> activatedLayers;
 
     /**
      * Hold information of all available layers
      */
-    private LayerInfo[] layers;
+    private List<LayerInfo> layers;
 
     /**
-     * Listener to be called when a layer option is activatedLayers/deativated. It supports multiple.
+     * Listener to be called when a layer option is activated/deactivated. It supports multiple.
      * Currently there is one listener added to actually add/remove the layer on the map and another
      * one to update the speed dial menu state.
      */
@@ -61,8 +61,10 @@ public class LayersSpeedDialAdapter extends SpeedDialMenuAdapter {
     public LayersSpeedDialAdapter(Context context) {
         this.context = context;
         setupLayers();
-        activatedLayers = new Boolean[1];
-        activatedLayers[0] = LayerUtils.isBikeshareLayerVisible();
+        activatedLayers = new ArrayList<>(layers.size());
+        for (LayerInfo layer : layers) {
+            activatedLayers.add(isLayerVisible(layer));
+        }
     }
 
     public void addLayerActivationListener(LayerActivationListener listener) {
@@ -70,13 +72,12 @@ public class LayersSpeedDialAdapter extends SpeedDialMenuAdapter {
     }
 
     private void setupLayers() {
-        layers = new LayerInfo[1];
-        layers[0] = LayerUtils.bikeshareLayerInfo;
+        layers = LayerUtils.getAvailableLayers();
     }
 
     @Override
     public int getCount() {
-        return 1;
+        return layers.size();
     }
 
     /**
@@ -88,12 +89,11 @@ public class LayersSpeedDialAdapter extends SpeedDialMenuAdapter {
     @SuppressWarnings("deprecation")
     @Override
     public SpeedDialMenuItem getMenuItem(Context context, int position) {
-        // Refresh active layer info
-        activatedLayers[0] = LayerUtils.isBikeshareLayerVisible();
+        refreshActivationState(position);
 
-        LayerInfo layer = layers[position];
+        LayerInfo layer = layers.get(position);
 
-        SpeedDialMenuItem menuItem = new SpeedDialMenuItem(context, layer.getIconDrawableId(), layer.getLayerlabel());
+        SpeedDialMenuItem menuItem = new SpeedDialMenuItem(context, layer.getIconDrawableId(), layer.getLayerLabel());
         return menuItem;
     }
 
@@ -107,16 +107,15 @@ public class LayersSpeedDialAdapter extends SpeedDialMenuAdapter {
      */
     @Override
     public void onPrepareItemLabel(@NotNull Context context, int position, @NotNull TextView label) {
-        // Refresh active layer info
-        activatedLayers[0] = LayerUtils.isBikeshareLayerVisible();
+        refreshActivationState(position);
 
-        LayerInfo layer = layers[position];
+        LayerInfo layer = layers.get(position);
 
         // Set a solid background for the speed dial item label so you can see the text over the map
-        label.setText(layer.getLayerlabel());
+        label.setText(layer.getLayerLabel());
         label.setTextColor(Color.WHITE);
         int labelDrawableId;
-        if (activatedLayers[position]) {
+        if (activatedLayers.get(position)) {
             labelDrawableId = layer.getLabelBackgroundDrawableId();
         } else {
             labelDrawableId = R.drawable.speed_dial_disabled_item_label;
@@ -135,21 +134,21 @@ public class LayersSpeedDialAdapter extends SpeedDialMenuAdapter {
      */
     @Override
     public boolean onMenuItemClick(int position) {
-        if (position < activatedLayers.length) {
-            if (activatedLayers[position]) {
+        if (position < activatedLayers.size()) {
+            if (activatedLayers.get(position)) {
                 for (LayerActivationListener listener : layerActivationListeners) {
                     if (listener != null) {
-                        listener.onDeactivateLayer(layers[position]);
+                        listener.onDeactivateLayer(layers.get(position));
                     }
                 }
             } else {
                 for (LayerActivationListener listener : layerActivationListeners) {
                     if (listener != null) {
-                        listener.onActivateLayer(layers[position]);
+                        listener.onActivateLayer(layers.get(position));
                     }
                 }
             }
-            activatedLayers[position] = !activatedLayers[position];
+            activatedLayers.set(position, !activatedLayers.get(position));
             persistSelection(position);
             return false;
         } else {
@@ -164,24 +163,44 @@ public class LayersSpeedDialAdapter extends SpeedDialMenuAdapter {
     private void persistSelection(int position) {
         SharedPreferences sp = PreferenceManager
                 .getDefaultSharedPreferences(context);
-        sp.edit().putBoolean(layers[position].getSharedPreferenceKey(), activatedLayers[position]).apply();
+        sp.edit().putBoolean(layers.get(position).getSharedPreferenceKey(), activatedLayers.get(position)).apply();
     }
 
     @SuppressWarnings("deprecation")
     @Override
     public int getBackgroundColour(int position) {
-        // Refresh active layer info
-        activatedLayers[0] = LayerUtils.isBikeshareLayerVisible();
+        refreshActivationState(position);
 
-        int activatedColor = layers[position].getLayerColor();
+        int activatedColor = layers.get(position).getLayerColor();
         int deactivatedColor = context.getResources().getColor(R.color.layer_disabled);
-        return activatedLayers[position] ?
+        return activatedLayers.get(position) ?
                 activatedColor : deactivatedColor;
     }
 
     @Override
     public float fabRotationDegrees() {
         return 45.0f;
+    }
+
+    /**
+     * Refreshes the activation state for the given position from the current preference value.
+     */
+    private void refreshActivationState(int position) {
+        activatedLayers.set(position, isLayerVisible(layers.get(position)));
+    }
+
+    /**
+     * Reads the current visibility preference for the given layer.
+     */
+    private boolean isLayerVisible(LayerInfo layer) {
+        switch (layer.getLayerType()) {
+            case BIKESHARE:
+                return LayerUtils.isBikeshareLayerVisible();
+            case VEHICLE:
+                return LayerUtils.isVehicleLayerVisible();
+            default:
+                return false;
+        }
     }
 
     /**

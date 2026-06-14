@@ -211,8 +211,8 @@ public class BaseMapFragment extends SupportMapFragment
 
     @Override
     public void onActivateLayer(LayerInfo layer) {
-        switch (layer.getLayerlabel()) {
-            case "Bikeshare": {
+        switch (layer.getLayerType()) {
+            case BIKESHARE: {
                 for (MapModeController controller : mControllers) {
                     if (controller instanceof BikeshareMapController) {
                         ((BikeshareMapController) controller).showBikes(true);
@@ -225,13 +225,26 @@ public class BaseMapFragment extends SupportMapFragment
                 }
                 break;
             }
+            case VEHICLE: {
+                for (MapModeController controller : mControllers) {
+                    if (controller instanceof RouteMapController) {
+                        ((RouteMapController) controller).showVehicles(true);
+                        ObaAnalytics.reportUiEvent(mFirebaseAnalytics,
+                                Application.get().getPlausibleInstance(),
+                                PlausibleAnalytics.REPORT_MAP_EVENT_URL,
+                                getString(R.string.analytics_layer_vehicle),
+                                getString(R.string.analytics_label_vehicle_activated));
+                    }
+                }
+                break;
+            }
         }
     }
 
     @Override
     public void onDeactivateLayer(LayerInfo layer) {
-        switch (layer.getLayerlabel()) {
-            case "Bikeshare": {
+        switch (layer.getLayerType()) {
+            case BIKESHARE: {
                 for (MapModeController controller : mControllers) {
                     if (controller instanceof BikeshareMapController) {
                         ((BikeshareMapController) controller).showBikes(false);
@@ -240,6 +253,19 @@ public class BaseMapFragment extends SupportMapFragment
                                 PlausibleAnalytics.REPORT_MAP_EVENT_URL,
                                 getString(R.string.analytics_layer_bikeshare),
                                 getString(R.string.analytics_label_bikeshare_deactivated));
+                    }
+                }
+                break;
+            }
+            case VEHICLE: {
+                for (MapModeController controller : mControllers) {
+                    if (controller instanceof RouteMapController) {
+                        ((RouteMapController) controller).showVehicles(false);
+                        ObaAnalytics.reportUiEvent(mFirebaseAnalytics,
+                                Application.get().getPlausibleInstance(),
+                                PlausibleAnalytics.REPORT_MAP_EVENT_URL,
+                                getString(R.string.analytics_layer_vehicle),
+                                getString(R.string.analytics_label_vehicle_deactivated));
                     }
                 }
                 break;

@@ -25,9 +25,22 @@ package org.onebusaway.android.map;
 public interface LayerInfo {
 
     /**
+     * Enum identifying the type of layer, used for dispatch instead of string matching.
+     */
+    enum LayerType {
+        BIKESHARE,
+        VEHICLE
+    }
+
+    /**
+     * @return the type of this layer
+     */
+    LayerType getLayerType();
+
+    /**
      * @return Label of the layer
      */
-    String getLayerlabel();
+    String getLayerLabel();
 
     /**
      * @return drawable id for label to be used as background. It should be the same background

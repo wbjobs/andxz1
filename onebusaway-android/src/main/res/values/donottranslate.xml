@@ -57,6 +57,7 @@
     <string name="preference_key_restore_backup">preference_key_restore_backup</string>
     <string name="preference_key_never_show_location_dialog">never_show_location_dialog</string>
     <string name="preference_key_layer_bikeshare_visible">layer_bike_selected</string>
+    <string name="preference_key_layer_vehicle_visible">layer_vehicle_selected</string>
     <string name="preference_key_trip_plan_travel_by">preference_trip_plan_travel_by</string>
     <string name="preference_key_trip_plan_maximum_walking_distance">preference_trip_plan_maximum_walking_distance</string>
     <string name="preference_key_trip_plan_minimize_transfers">preference_trip_plan_minimize_transfers</string>
@@ -120,6 +121,7 @@
     <string name="analytics_customer_service">customer_service</string>
     <string name="analytics_service_alerts">service_alerts</string>
     <string name="analytics_layer_bikeshare">layer_bikeshare</string>
+    <string name="analytics_layer_vehicle">layer_vehicle</string>
 
     <!-- The below region name value needs to match existing iOS Firebase User Property -->
     <string name="analytics_label_region_name">RegionName</string>
@@ -196,6 +198,8 @@
     <string name="analytics_label_service_alerts">Clicked Service Alerts from:\u0020</string>
     <string name="analytics_label_bikeshare_activated">Bikeshare layer activated</string>
     <string name="analytics_label_bikeshare_deactivated">Bikeshare layer deactivated</string>
+    <string name="analytics_label_vehicle_activated">Vehicle layer activated</string>
+    <string name="analytics_label_vehicle_deactivated">Vehicle layer deactivated</string>
     <string name="analytics_label_bike_station_marker_clicked">Pressed bike station marker</string>
     <string name="analytics_label_floating_bike_marker_clicked">Pressed floating bike marker</string>
     <string name="analytics_label_bike_station_balloon_clicked">Pressed bike station balloon</string>

@@ -27,6 +27,7 @@ import org.onebusaway.android.io.request.ObaTripsForRouteRequest;
 import org.onebusaway.android.io.request.ObaTripsForRouteResponse;
 import org.onebusaway.android.map.MapUtils;
 import org.onebusaway.android.extrapolation.data.RoutePoller;
+import org.onebusaway.android.util.LayerUtils;
 import org.onebusaway.android.util.LocationUtils;
 import org.onebusaway.android.util.UIUtils;
 
@@ -83,6 +84,8 @@ public class RouteMapController implements MapModeController {
 
     private long mLastUpdatedTimeVehicles;
 
+    private boolean mVehiclesVisible = true;
+
     public RouteMapController(Callback callback) {
         mFragment = callback;
         mLineOverlayColor = mFragment.getActivity()
@@ -92,6 +95,7 @@ public class RouteMapController implements MapModeController {
                 android.R.integer.config_shortAnimTime);
         mRoutePopup = new RoutePopup();
         mRouteLoaderListener = new RouteLoaderListener();
+        mVehiclesVisible = LayerUtils.isVehicleLayerVisible();
     }
 
     @Override
@@ -342,7 +346,22 @@ public class RouteMapController implements MapModeController {
         }
     }
 
+    /**
+     * Controls whether vehicle markers are displayed on the map.
+     * When false, polling continues but markers are removed and not re-added.
+     * When toggled back to true, markers will appear on the next poll response.
+     */
+    public void showVehicles(boolean show) {
+        mVehiclesVisible = show;
+        if (!show) {
+            mFragment.getMapView().removeVehicleOverlay();
+        }
+    }
+
     private void onVehiclesResponse(ObaTripsForRouteResponse response) {
+        if (!mVehiclesVisible) {
+            return;
+        }
         ObaMapView obaMapView = mFragment.getMapView();
 
         HashSet<String> routes = new HashSet<>(1);
