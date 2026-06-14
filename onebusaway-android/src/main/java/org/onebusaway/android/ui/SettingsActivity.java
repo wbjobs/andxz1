@@ -20,6 +20,7 @@ package org.onebusaway.android.ui;
 import static org.onebusaway.android.util.UIUtils.setAppTheme;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.media.RingtoneManager;
@@ -29,6 +30,7 @@ import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.Log;
 import android.util.Patterns;
+import android.widget.EditText;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -38,7 +40,9 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentActivity;
 import androidx.preference.CheckBoxPreference;
+import androidx.preference.EditTextPreference;
 import androidx.preference.ListPreference;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
@@ -60,13 +64,17 @@ import org.onebusaway.android.region.ObaRegionsTask;
 import org.onebusaway.android.travelbehavior.io.coroutines.FirebaseDataPusher;
 import org.onebusaway.android.util.BackupUtils;
 import org.onebusaway.android.util.BuildFlavorUtils;
+import org.onebusaway.android.util.ServerProfile;
+import org.onebusaway.android.util.ServerProfileUtils;
 import org.onebusaway.android.util.ShowcaseViewUtils;
 import org.onebusaway.android.util.UIUtils;
 
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public class SettingsActivity extends AppCompatActivity
         implements PreferenceFragmentCompat.OnPreferenceStartFragmentCallback,
@@ -642,6 +650,7 @@ public class SettingsActivity extends AppCompatActivity
         private Preference mCustomOtpApiUrlPref;
         private Preference mPushFirebaseData;
         private Preference mResetDonationTimestamps;
+        private Preference mServerProfilesPref;
 private FirebaseAnalytics mFirebaseAnalytics;
 
         @Override
@@ -674,13 +683,24 @@ private FirebaseAnalytics mFirebaseAnalytics;
                 mResetDonationTimestamps.setOnPreferenceClickListener(this);
             }
 
-if (BuildConfig.USE_FIXED_REGION) {
+            mServerProfilesPref = findPreference(
+                    getString(R.string.preference_key_server_profiles_manage));
+            if (mServerProfilesPref != null) {
+                mServerProfilesPref.setOnPreferenceClickListener(this);
+            }
+
+            if (BuildConfig.USE_FIXED_REGION) {
                 Preference experimentalRegion = findPreference(
                         getString(R.string.preference_key_experimental_regions));
                 PreferenceCategory advancedCategory = findPreference(
                         getString(R.string.preferences_category_advanced));
                 if (advancedCategory != null && experimentalRegion != null) {
                     advancedCategory.removePreference(experimentalRegion);
+                }
+                // A fixed-region build locks the server, so hide the profile switcher too
+                // (the manual OBA/OTP override fields remain available).
+                if (advancedCategory != null && mServerProfilesPref != null) {
+                    advancedCategory.removePreference(mServerProfilesPref);
                 }
             }
 
@@ -708,6 +728,8 @@ if (BuildConfig.USE_FIXED_REGION) {
             } else if (pref.equals(mResetDonationTimestamps)) {
                 Application.getDonationsManager().setDonationRequestReminderDate(null);
                 Application.getDonationsManager().setDonationRequestDismissedDate(null);
+            } else if (pref.equals(mServerProfilesPref)) {
+                showServerProfilesDialog();
             }
             return true;
         }
@@ -716,32 +738,42 @@ if (BuildConfig.USE_FIXED_REGION) {
         public boolean onPreferenceChange(@NonNull Preference preference, Object newValue) {
             if (preference.equals(mCustomApiUrlPref) && newValue instanceof String) {
                 String apiUrl = (String) newValue;
-                if (!TextUtils.isEmpty(apiUrl)) {
-                    if (!validateUrl(apiUrl)) {
-                        Toast.makeText(requireContext(),
-                                getString(R.string.custom_api_url_error,
-                                        getString(R.string.app_name)),
-                                Toast.LENGTH_SHORT).show();
-                        return false;
-                    }
+                if (!TextUtils.isEmpty(apiUrl) && !validateUrl(apiUrl)) {
+                    Toast.makeText(requireContext(),
+                            getString(R.string.custom_api_url_error,
+                                    getString(R.string.app_name)),
+                            Toast.LENGTH_SHORT).show();
+                    return false;
+                }
+                // Store the normalized URL so manual entry matches profile switching and what the
+                // API layer actually requests (see ObaContext#setUrl).
+                String normalized = ServerProfileUtils.normalizeUrl(requireContext(), apiUrl, false);
+                ((EditTextPreference) mCustomApiUrlPref)
+                        .setText(TextUtils.isEmpty(normalized) ? null : normalized);
+                if (!TextUtils.isEmpty(normalized)) {
                     Application.get().setCurrentRegion(null);
                     Log.d(TAG, "User entered new API URL, set region to null.");
                 } else {
                     Log.d(TAG, "User entered blank API URL, re-initializing regions...");
                     NavHelp.goHome(requireActivity(), false);
                 }
+                // The normalized value was already persisted via setText() above.
+                return false;
             } else if (preference.equals(mCustomOtpApiUrlPref) && newValue instanceof String) {
                 String apiUrl = (String) newValue;
-                if (!TextUtils.isEmpty(apiUrl)) {
-                    if (!validateUrl(apiUrl)) {
-                        Toast.makeText(requireContext(),
-                                getString(R.string.custom_otp_api_url_error),
-                                Toast.LENGTH_SHORT).show();
-                        return false;
-                    }
+                if (!TextUtils.isEmpty(apiUrl) && !validateUrl(apiUrl)) {
+                    Toast.makeText(requireContext(),
+                            getString(R.string.custom_otp_api_url_error),
+                            Toast.LENGTH_SHORT).show();
+                    return false;
                 }
+                String normalized = ServerProfileUtils.normalizeUrl(requireContext(), apiUrl, true);
+                ((EditTextPreference) mCustomOtpApiUrlPref)
+                        .setText(TextUtils.isEmpty(normalized) ? null : normalized);
                 SettingsActivity activity = (SettingsActivity) requireActivity();
                 activity.setOtpCustomAPIUrlChanged(true);
+                // The normalized value was already persisted via setText() above.
+                return false;
             }
             return true;
         }
@@ -801,6 +833,185 @@ if (BuildConfig.USE_FIXED_REGION) {
                 }
             }
             Application.get().setUseOldOtpApiUrlVersion(false);
+        }
+
+        @Nullable
+        private String prefText(Preference pref) {
+            return (pref instanceof EditTextPreference)
+                    ? ((EditTextPreference) pref).getText() : null;
+        }
+
+        private void showServerProfilesDialog() {
+            final List<ServerProfile> profiles = ServerProfileUtils.getProfiles();
+            MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.server_profiles_dialog_title);
+            if (profiles.isEmpty()) {
+                builder.setMessage(R.string.server_profiles_empty);
+            } else {
+                CharSequence[] names = new CharSequence[profiles.size()];
+                for (int i = 0; i < profiles.size(); i++) {
+                    names[i] = profiles.get(i).getName();
+                }
+                builder.setItems(names, (dialog, which) ->
+                        showProfileActionsDialog(profiles.get(which)));
+            }
+            builder.setPositiveButton(R.string.server_profiles_save_current,
+                    (dialog, which) -> showSaveProfileDialog());
+            builder.setNeutralButton(R.string.server_profiles_import_defaults,
+                    (dialog, which) -> importDefaultProfiles());
+            builder.setNegativeButton(android.R.string.cancel, null);
+            builder.show();
+        }
+
+        private void showProfileActionsDialog(final ServerProfile profile) {
+            StringBuilder message = new StringBuilder();
+            if (!TextUtils.isEmpty(profile.getObaUrl())) {
+                message.append(getString(R.string.preferences_oba_api_servername_title,
+                                getString(R.string.app_name)))
+                        .append(":\n")
+                        .append(profile.getObaUrl());
+            }
+            if (!TextUtils.isEmpty(profile.getOtpUrl())) {
+                if (message.length() > 0) {
+                    message.append("\n\n");
+                }
+                message.append(getString(R.string.preferences_otp_api_servername_title))
+                        .append(":\n")
+                        .append(profile.getOtpUrl());
+            }
+            new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(profile.getName())
+                    .setMessage(message.toString())
+                    .setPositiveButton(R.string.server_profiles_switch_action,
+                            (dialog, which) -> switchToProfile(profile))
+                    .setNeutralButton(R.string.server_profiles_delete,
+                            (dialog, which) -> confirmDeleteProfile(profile))
+                    .setNegativeButton(android.R.string.cancel,
+                            (dialog, which) -> showServerProfilesDialog())
+                    .show();
+        }
+
+        private void switchToProfile(ServerProfile profile) {
+            ServerProfileUtils.applyServerConfig(requireContext(),
+                    profile.getObaUrl(), profile.getOtpUrl());
+            // Reflect the applied (normalized) values in the manual fields so the UI is consistent.
+            if (mCustomApiUrlPref instanceof EditTextPreference) {
+                ((EditTextPreference) mCustomApiUrlPref)
+                        .setText(Application.get().getCustomApiUrl());
+            }
+            if (mCustomOtpApiUrlPref instanceof EditTextPreference) {
+                ((EditTextPreference) mCustomOtpApiUrlPref)
+                        .setText(Application.get().getCustomOtpApiUrl());
+            }
+            updateApiUrlSummaries();
+            Toast.makeText(requireContext(),
+                    getString(R.string.server_profiles_switched, profile.getName()),
+                    Toast.LENGTH_SHORT).show();
+            // Re-initialize region + trip planner consistently through Home.
+            NavHelp.goHome(requireActivity(), false);
+        }
+
+        private void confirmDeleteProfile(final ServerProfile profile) {
+            new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.server_profiles_delete_title)
+                    .setMessage(getString(R.string.server_profiles_delete_message,
+                            profile.getName()))
+                    .setPositiveButton(R.string.server_profiles_delete, (dialog, which) -> {
+                        List<ServerProfile> updated = new ArrayList<>();
+                        for (ServerProfile p : ServerProfileUtils.getProfiles()) {
+                            if (!p.getName().equals(profile.getName())) {
+                                updated.add(p);
+                            }
+                        }
+                        ServerProfileUtils.saveProfiles(updated);
+                        showServerProfilesDialog();
+                    })
+                    .setNegativeButton(android.R.string.cancel,
+                            (dialog, which) -> showServerProfilesDialog())
+                    .show();
+        }
+
+        private void showSaveProfileDialog() {
+            final EditText input = new EditText(requireContext());
+            input.setHint(R.string.server_profiles_name_hint);
+            input.setSingleLine(true);
+            int padding = (int) (20 * getResources().getDisplayMetrics().density);
+            input.setPadding(padding, padding / 2, padding, padding / 2);
+            new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.server_profiles_save_current)
+                    .setView(input)
+                    .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                        String name = input.getText().toString().trim();
+                        if (TextUtils.isEmpty(name)) {
+                            Toast.makeText(requireContext(),
+                                    R.string.server_profiles_name_required,
+                                    Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        saveCurrentAsProfile(name);
+                    })
+                    .setNegativeButton(android.R.string.cancel,
+                            (dialog, which) -> showServerProfilesDialog())
+                    .show();
+        }
+
+        private void saveCurrentAsProfile(String name) {
+            String oba = ServerProfileUtils.normalizeUrl(requireContext(),
+                    prefText(mCustomApiUrlPref), false);
+            String otp = ServerProfileUtils.normalizeUrl(requireContext(),
+                    prefText(mCustomOtpApiUrlPref), true);
+            List<ServerProfile> updated = new ArrayList<>();
+            for (ServerProfile p : ServerProfileUtils.getProfiles()) {
+                if (!p.getName().equalsIgnoreCase(name)) {
+                    updated.add(p);
+                }
+            }
+            updated.add(new ServerProfile(name,
+                    TextUtils.isEmpty(oba) ? null : oba,
+                    TextUtils.isEmpty(otp) ? null : otp));
+            ServerProfileUtils.saveProfiles(updated);
+            Toast.makeText(requireContext(),
+                    getString(R.string.server_profiles_saved, name),
+                    Toast.LENGTH_SHORT).show();
+            showServerProfilesDialog();
+        }
+
+        private void importDefaultProfiles() {
+            final Context appContext = requireContext().getApplicationContext();
+            final FragmentActivity activity = requireActivity();
+            new Thread(() -> {
+                final List<ServerProfile> packaged =
+                        ServerProfileUtils.buildProfilesFromPackagedRegions(appContext);
+                List<ServerProfile> merged = new ArrayList<>(ServerProfileUtils.getProfiles());
+                Set<String> existingNames = new HashSet<>();
+                for (ServerProfile p : merged) {
+                    existingNames.add(p.getName().toLowerCase());
+                }
+                int added = 0;
+                for (ServerProfile p : packaged) {
+                    if (existingNames.add(p.getName().toLowerCase())) {
+                        merged.add(p);
+                        added++;
+                    }
+                }
+                ServerProfileUtils.saveProfiles(merged);
+                final int addedCount = added;
+                activity.runOnUiThread(() -> {
+                    if (!isAdded() || activity.isFinishing()) {
+                        return;
+                    }
+                    if (addedCount > 0) {
+                        Toast.makeText(requireContext(),
+                                getString(R.string.server_profiles_imported, addedCount),
+                                Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toast.makeText(requireContext(),
+                                R.string.server_profiles_import_none,
+                                Toast.LENGTH_SHORT).show();
+                    }
+                    showServerProfilesDialog();
+                });
+            }).start();
         }
     }
 }

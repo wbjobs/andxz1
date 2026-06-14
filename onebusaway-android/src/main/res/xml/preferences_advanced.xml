@@ -28,6 +28,10 @@
             android:defaultValue="false"
             android:summary="@string/display_test_wide_alerts_for_regions"
             android:title="@string/display_test_alerts" />
+        <Preference
+            android:key="@string/preference_key_server_profiles_manage"
+            android:summary="@string/preferences_server_profiles_summary"
+            android:title="@string/preferences_server_profiles_title" />
         <EditTextPreference
             android:hint="@string/preferences_oba_api_servername_hint"
             android:inputType="text|textNoSuggestions"

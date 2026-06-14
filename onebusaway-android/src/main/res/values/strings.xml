@@ -700,6 +700,29 @@
     <string name="preferences_oba_api_servername_summary">Determines the server used in %1$s API calls</string>
     <string name="preferences_oba_api_servername_hint">example.onebusaway.org</string>
     <string name="preferences_otp_api_servername_hint">example.opentripplanner.org/otp</string>
+
+    <!-- Server profiles (named OBA/OTP server presets) -->
+    <string name="preferences_server_profiles_title">Server profiles</string>
+    <string name="preferences_server_profiles_summary">Save, switch between, and import named server presets</string>
+    <string name="server_profiles_dialog_title">Server profiles</string>
+    <string name="server_profiles_save_current">Save current as\u2026</string>
+    <string name="server_profiles_import_defaults">Import defaults</string>
+    <string name="server_profiles_switch_action">Switch to this server</string>
+    <string name="server_profiles_name_hint">Profile name</string>
+    <string name="server_profiles_name_required">Please enter a profile name</string>
+    <string name="server_profiles_empty">No saved profiles yet. Save the current server URLs or import the defaults.</string>
+    <string name="server_profiles_delete">Delete</string>
+    <string name="server_profiles_delete_title">Delete profile?</string>
+    <!-- %1$s is the profile name -->
+    <string name="server_profiles_delete_message">Delete \"%1$s\"?</string>
+    <!-- %1$s is the profile name -->
+    <string name="server_profiles_switched">Switched to %1$s</string>
+    <!-- %1$s is the profile name -->
+    <string name="server_profiles_saved">Saved profile \"%1$s\"</string>
+    <!-- %1$d is the number of imported servers -->
+    <string name="server_profiles_imported">Imported %1$d server(s)</string>
+    <string name="server_profiles_import_none">No servers available to import</string>
+
     <string name="preferences_save_title">Save to storage</string>
     <string name="preferences_save_summary">Saves your starred and recent stops and routes</string>
     <string name="preferences_restore_title">Restore from storage</string>
